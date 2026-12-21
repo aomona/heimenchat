@@ -163,6 +163,32 @@ test("pen strokes reach the peer as ink frames and undo erases them", async ({
   await Promise.all([a.close(), b.close()]);
 });
 
+// Keyboard movement keeps working while the pen is enabled and even while a
+// stroke is held down: the pen canvas only takes pointer input.
+test("WASD moves the avatar while the pen draws", async ({ browser }) => {
+  const { a, b } = await pair(browser);
+  const coord = async () => {
+    const box = (await a.locator("[data-range=speak]").boundingBox())!;
+    return box.x + box.width / 2;
+  };
+  await a.getByRole("button", { name: "ペン", exact: true }).click();
+  const start = await coord();
+  // Hold a stroke mid-draw and walk with the keyboard.
+  await a.mouse.move(560, 280);
+  await a.mouse.down();
+  await a.mouse.move(600, 320, { steps: 2 });
+  await a.keyboard.down("d");
+  await expect.poll(coord).toBeGreaterThan(start + 30);
+  await a.keyboard.up("d");
+  await a.mouse.up();
+  // The stroke finished cleanly: undo erases it from the own layer.
+  expect(await inkPixels(a)).toBeGreaterThan(0);
+  const modifier = process.platform === "darwin" ? "Meta" : "Control";
+  await a.keyboard.press(`${modifier}+z`);
+  await expect.poll(() => inkPixels(a)).toBe(0);
+  await Promise.all([a.close(), b.close()]);
+});
+
 test("pen style picker sends size and color with the ink frames", async ({
   browser,
 }) => {
