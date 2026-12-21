@@ -7,16 +7,26 @@
     "build": "vite build",
     "check": "tsc --noEmit",
     "preview": "vite preview",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "pnpm build && wrangler deploy",
+    "test": "vitest run"
   },
   "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-router": "^1.171.0",
     "@tanstack/react-start": "^1.170.1",
+    "lucide-react": "^1.94.0",
+    "pixi.js": "^8.24.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.72.3",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@playwright/test": "^1.66.1",
+    "@tanstack/router-core": "^1.172.0",
+    "@tanstack/start-client-core": "^1.170.40",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
@@ -24,6 +34,8 @@
     "prettier": "^3.10.3",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
+    "vitest": "^5.1.2",
     "wrangler": "^4.176.0"
-  }
+  },
+  "packageManager": "pnpm@12.30.1"
 }

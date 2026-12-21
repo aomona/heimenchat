@@ -6,3 +6,6 @@ dist/
 .DS_Store
 .wrangler/
 .dev.vars*
+!.dev.vars.example
+test-results/
+playwright-report/

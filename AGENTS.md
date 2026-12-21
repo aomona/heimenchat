@@ -1,10 +1,10 @@
 # heimenchat
 
-TanStack Start (React, TypeScript) runs on Cloudflare Workers. Use npm and the committed lockfile.
+TanStack Start (React, TypeScript) runs on Cloudflare Workers. Use pnpm and the committed lockfile.
 
 ## TanStack agent guides
 
-Run `npm ci` if dependencies are missing. Start with the React Start entry guide, then read only the guides relevant to the change. Paths below are relative to `node_modules/@tanstack/`. If an example conflicts with installed types, check the installed API and run type checking.
+Run `pnpm install` if dependencies are missing. Start with the React Start entry guide, then read only the guides relevant to the change. Paths below are relative to `node_modules/@tanstack/`. If an example conflicts with installed types, check the installed API and run type checking.
 
 | Task | Bundled guide |
 | --- | --- |
@@ -19,7 +19,7 @@ Run `npm ci` if dependencies are missing. Start with the React Start entry guide
 
 ## Project conventions
 
-- Add file routes under `src/routes/`. Run `npm run dev` or `npm run build` to regenerate `src/routeTree.gen.ts`. Commit generated changes without editing that file by hand.
+- Add file routes under `src/routes/`. Run `pnpm run dev` or `pnpm run build` to regenerate `src/routeTree.gen.ts`. Commit generated changes without editing that file by hand.
 - Keep the full HTML document, HeadContent and Scripts in `src/routes/__root.tsx`. Keep router creation in `src/router.tsx` scoped to each request.
 - Validate URL inputs with `validateSearch`. Include the search fields that affect loader results in `loaderDeps`.
 - Loaders can run in the browser. Put privileged operations behind `createServerFn`, validate untrusted inputs with `.validator()`, and check authorization inside the server boundary. Keep Worker bindings and secrets in server-only modules.
@@ -28,4 +28,4 @@ Run `npm ci` if dependencies are missing. Start with the React Start entry guide
 
 ## Verification
 
-Run `npm run build` then `npm run check`. For runtime changes use `npm run preview` and test the affected routes on the local Worker. For SSR, inspect the initial HTML as well as client navigation. `npm run deploy` publishes to Cloudflare.
+Run `pnpm run build` then `pnpm run check`. For runtime changes use `pnpm run preview` and test the affected routes on the local Worker. For SSR, inspect the initial HTML as well as client navigation. `pnpm run deploy` publishes to Cloudflare.

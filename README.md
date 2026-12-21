@@ -1,12 +1,56 @@
 # heimenchat
 
-TanStack Start + React + TypeScript on Cloudflare Workers.
+広場 01 にゲストで入り、クリックまたはドラッグで移動する近距離ボイスチャットの試作です。チャットは広場全体に届きます。最大20接続、名前は接続ごとに自動発行します。リロードすると位置・名前・設定・履歴はリセットされます。
 
-Run `npm ci` and `npm run dev` to start development. File-based routes live in `src/routes`.
+## ローカル開発
 
-- `npm run check` runs TypeScript.
-- `npm run build` builds the client and Worker.
-- `npm run preview` serves the build locally.
-- `npm run deploy` builds and publishes with Wrangler using your authenticated Cloudflare account.
+pnpm 12 を使用します。
 
-AI coding agents can find the bundled TanStack guides and project conventions in [AGENTS.md](AGENTS.md).
+```sh
+pnpm install
+pnpm dev
+```
+
+表示された localhost の URL を2つのブラウザで開きます。認証情報がなくても移動とチャットは動作します。ローカルの Durable Object は Cloudflare Vite Plugin が起動します。
+
+## 音声
+
+[Cloudflare の手順](https://developers.cloudflare.com/realtime/sfu/get-started/) に従ってダッシュボードで Realtime → Serverless SFU を開き、開発用アプリを作成します。`.dev.vars.example` を `.dev.vars` にコピーし、App ID を `SFU_APP_ID`、App Secret を `SFU_APP_SECRET` に設定して開発サーバーを再起動してください。秘密値はコミットせず、VITE_ 接頭辞も付けません。ローカルでも実際の SFU 利用料が発生し得ます。
+
+localhost または HTTPS で、双方が「音声に参加」を押してマイクを許可します。イヤホンを推奨します。参加中はマイクを送信し、退出すると送受信を停止します。
+
+- 緑は自分の声が届く距離、紫は自分が聞ける距離です。広場は 800 × 480 単位、各距離は 40〜360 です。
+- A から B への音量は A の発声距離と B の聴取距離の小さい方を上限に、距離に比例して下がります。逆向きは独立しています。左右位置は X 座標差で決まります。
+- 境界では無音になります。頻繁な再交渉を避けるため既存の購読は境界の外側20単位まで維持します。距離は会話の演出用です。座標はクライアントが指定でき、購読解除と減衰は受信クライアントに依存するため、秘密の会話には使用できません。
+
+## 構成
+
+TanStack Start の SSR と WebSocket 受付を src/server.ts に統合しています。広場ごとの Durable Object が変更のあった参加者を約66ms単位でまとめて送信します。[WebSocket attachment](https://developers.cloudflare.com/durable-objects/best-practices/websockets/) に接続単位の状態を保持し、休止復帰時に復元します。永続ストレージへの座標書き込みはありません。
+
+[SFU API](https://developers.cloudflare.com/realtime/sfu/api/) のシグナリングのみサーバーで扱います。ブラウザは1本の PeerConnection を使い、購読差分を直列処理します。音声データはブラウザと SFU 間で流れます。回線障害・トラック失効時は再参加してください。自動復旧、通報・強固な濫用対策、プロフィール画像は未実装です。一般公開前にアクセス制御と利用量制限を追加してください。
+
+## 検証
+
+```sh
+pnpm build
+pnpm check
+pnpm test
+pnpm exec playwright install chromium
+pnpm exec playwright test
+pnpm exec wrangler deploy --dry-run
+```
+
+E2E はローカル Worker の2人同期と、模擬 SFU・仮想マイクによる WebRTC の接続手順を検証します。実際の SFU、聴感、休止復帰は別途実機確認が必要です。
+
+## Cloudflare Workers
+
+```sh
+pnpm exec wrangler login
+pnpm run deploy
+pnpm exec wrangler secret put SFU_APP_ID
+pnpm exec wrangler secret put SFU_APP_SECRET
+```
+
+初回デプロイでは wrangler.jsonc の migration で Space を作成します。音声を使う場合は本番用の別アプリの値を上記の対話入力で登録します。pnpm 自体に deploy サブコマンドがあるため、公開には明示的に `pnpm run deploy` を使用します。
+
+AI エージェント向けの開発ガイドは [AGENTS.md](AGENTS.md) にあります。
