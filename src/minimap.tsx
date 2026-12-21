@@ -1,17 +1,17 @@
 import { Plus, Minus, LocateFixed } from "lucide-react";
-import type { Editor } from "tldraw";
+import type { CameraView } from "./camera";
 import type { Person } from "./model";
 import { Button } from "@/components/ui/button";
 export function Minimap({
-  editor,
+  view,
   people,
   me,
 }: {
-  editor: Editor;
+  view: CameraView;
   people: Person[];
   me?: Person;
 }) {
-  const { x, y, w, h } = editor.getViewportPageBounds();
+  const { x, y, w, h } = view;
   const left = Math.min(x, ...people.map((p) => p.x)),
     right = Math.max(x + w, ...people.map((p) => p.x));
   const top = Math.min(y, ...people.map((p) => p.y)),
@@ -25,7 +25,7 @@ export function Minimap({
   const X = (n: number) => 80 + (n - cx) * scale,
     Y = (n: number) => 48 + (n - cy) * scale;
   return (
-    <div className="absolute bottom-12 right-4 z-10 flex items-center rounded-xl border bg-card/95 p-1 shadow-lg max-sm:bottom-20">
+    <div className="minimap absolute bottom-6 right-4 z-10 flex items-center rounded-xl border bg-card/95 p-1 shadow-lg max-sm:bottom-20">
       <svg
         role="img"
         aria-label="ミニマップ"
@@ -33,7 +33,7 @@ export function Minimap({
         className="w-40 cursor-crosshair max-sm:w-28"
         onClick={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
-          editor.centerOnPoint({
+          view.center({
             x: cx + (((e.clientX - rect.left) * 160) / rect.width - 80) / scale,
             y: cy + (((e.clientY - rect.top) * 96) / rect.height - 48) / scale,
           });
@@ -62,7 +62,7 @@ export function Minimap({
           size="icon-xs"
           variant="ghost"
           aria-label="拡大"
-          onClick={() => editor.zoomIn()}
+          onClick={() => view.zoom(2)}
         >
           <Plus />
         </Button>
@@ -70,7 +70,7 @@ export function Minimap({
           size="icon-xs"
           variant="ghost"
           aria-label="縮小"
-          onClick={() => editor.zoomOut()}
+          onClick={() => view.zoom(0.5)}
         >
           <Minus />
         </Button>
@@ -79,7 +79,7 @@ export function Minimap({
           variant="ghost"
           aria-label="自分の位置に戻る"
           disabled={!me}
-          onClick={() => me && editor.centerOnPoint(me)}
+          onClick={() => me && view.center(me)}
         >
           <LocateFixed />
         </Button>

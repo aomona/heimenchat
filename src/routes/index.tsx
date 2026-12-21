@@ -1,4 +1,4 @@
-import type { Editor } from "tldraw";
+import type { CameraView } from "../camera";
 import { Minimap } from "../minimap";
 import {
   Card,
@@ -12,14 +12,7 @@ import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { createFileRoute } from "@tanstack/react-router";
-import {
-  useEffect,
-  useRef,
-  useState,
-  lazy,
-  Suspense,
-  useCallback,
-} from "react";
+import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import {
   Mic,
@@ -37,7 +30,7 @@ import { Voice } from "../voice";
 import type { Person } from "../model";
 import "../style.css";
 export const Route = createFileRoute("/")({ component: Home });
-const Plaza = lazy(() => import("../plaza"));
+
 const empty = {
   id: "",
   people: {} as Record<string, Person>,
@@ -48,25 +41,12 @@ const useRoom = create(() => empty);
 function Home() {
   const { id, people, enabled } = useRoom();
   const me = people[id];
-  const camera = useRef({ x: 0, y: 0, z: 1 });
-  const [view, setView] = useState<{
-    editor: Editor;
-    x: number;
-    y: number;
-    z: number;
-    w: number;
-    h: number;
-  } | null>(null);
-  const onReady = useCallback((editor: Editor | null) => {
-    if (!editor) {
-      setView(null);
-      return;
-    }
-    const { x, y, w, h } = editor.getViewportPageBounds(),
-      z = editor.getCamera().z;
-    camera.current = { x, y, z };
-    setView({ editor, x, y, z, w, h });
-  }, []);
+  const [view, setView] = useState<CameraView | null>(null);
+  function revealSelf() {
+    if (!me || !view) return;
+    const { x, y, w, h } = view;
+    if (me.x < x || me.y < y || me.x > x + w || me.y > y + h) view.center(me);
+  }
   const overlays = useRef(new Map<string, HTMLElement>());
   const selfPosition = useRef<{ x: number; y: number } | null>(null);
   const prediction = useRef<{
@@ -82,13 +62,6 @@ function Home() {
     };
   }
   const target = useRef<{ x: number; y: number } | null>(null);
-  const centered = useRef(false);
-  useEffect(() => {
-    if (me && view && !centered.current) {
-      centered.current = true;
-      view.editor.centerOnPoint(me);
-    }
-  }, [me, view]);
   const { x, y, z, w, h } = view ?? { x: 0, y: 0, z: 1, w: 800, h: 480 };
   const host = useRef<HTMLDivElement>(null);
   const socket = useRef<WebSocket | null>(null),
@@ -175,12 +148,7 @@ function Home() {
         id
       ) {
         e.preventDefault();
-        if (
-          view &&
-          me &&
-          !view.editor.getViewportPageBounds().containsPoint(me)
-        )
-          view.editor.centerOnPoint(me);
+        revealSelf();
         setEditing(true);
         setPanel(false);
       } else if (e.key === "Escape" && !editing) setPanel(false);
@@ -196,7 +164,11 @@ function Home() {
       destroy = await board(
         host.current!,
         useRoom.getState,
-        () => camera.current,
+        setView,
+        (x, y, drag) => {
+          prediction.current = { x, y, drag, until: performance.now() + 800 };
+          target.current = { x, y };
+        },
         () =>
           prediction.current && prediction.current.until > performance.now()
             ? prediction.current
@@ -264,7 +236,11 @@ function Home() {
         <strong className="text-lg">heimenchat</strong>
         <Separator orientation="vertical" className="h-5!" />
         広場 01
-        <Badge variant="secondary" className="ml-auto">
+        <Badge
+          key={Object.keys(people).length}
+          variant="secondary"
+          className="ml-auto"
+        >
           <em
             className="size-2 rounded-full"
             style={{ background: id ? "#47dc78" : "#fcb05e" }}
@@ -282,24 +258,6 @@ function Home() {
         </Button>
       </header>
       <div className="world">
-        {id && (
-          <Suspense fallback={null}>
-            <Plaza
-              onReady={onReady}
-              me={me}
-              position={() => selfPosition.current}
-              move={(x, y, drag) => {
-                prediction.current = {
-                  x,
-                  y,
-                  drag,
-                  until: performance.now() + 800,
-                };
-                target.current = { x, y };
-              }}
-            />
-          </Suspense>
-        )}
         <div
           className="absolute top-0 left-0 pointer-events-none"
           ref={overlay("ranges")}
@@ -382,65 +340,63 @@ function Home() {
           );
         })}
       </div>
-      {view && (
-        <Minimap editor={view.editor} people={Object.values(people)} me={me} />
-      )}
-      {panel && (
-        <Card className="absolute top-18 right-4 z-10 w-[min(340px,calc(100vw-32px))] max-h-[calc(100dvh-160px)] overflow-auto">
-          <CardHeader className="items-center">
-            <CardTitle>音声の距離</CardTitle>
-            <CardAction>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label="閉じる"
-                onClick={() => setPanel(false)}
+      {view && <Minimap view={view} people={Object.values(people)} me={me} />}
+      <Card
+        inert={!panel}
+        data-open={panel}
+        className="distance-panel absolute top-18 right-4 z-10 w-[min(340px,calc(100vw-32px))] max-h-[calc(100dvh-160px)] overflow-auto"
+      >
+        <CardHeader className="items-center">
+          <CardTitle>音声の距離</CardTitle>
+          <CardAction>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="閉じる"
+              onClick={() => setPanel(false)}
+            >
+              <X />
+            </Button>
+          </CardAction>
+        </CardHeader>
+        <CardContent className="grid gap-6">
+          {(["speak", "hear"] as const).map((k) => (
+            <div key={k} className="grid gap-3" data-kind={k}>
+              <div
+                className="flex items-center gap-2 text-sm font-medium"
+                id={k}
               >
-                <X />
-              </Button>
-            </CardAction>
-          </CardHeader>
-          <CardContent className="grid gap-6">
-            {(["speak", "hear"] as const).map((k) => (
-              <div key={k} className="grid gap-3" data-kind={k}>
-                <div
-                  className="flex items-center gap-2 text-sm font-medium"
-                  id={k}
-                >
-                  {k === "speak" ? <Mic size={16} /> : <Headphones size={16} />}
-                  {k === "speak"
-                    ? "自分の声が届く距離"
-                    : "相手の声が聞こえる距離"}
-                  <span className="ml-auto tabular-nums">
-                    {ranges[k] / 20} m
-                  </span>
-                </div>
-                <Slider
-                  aria-labelledby={k}
-                  min={40}
-                  max={360}
-                  step={10}
-                  value={[ranges[k]]}
-                  onValueChange={(value) => {
-                    const next = {
-                      ...ranges,
-                      [k]: Array.isArray(value) ? value[0] : value,
-                    };
-                    setRanges(next);
-                    send({ type: "range", ...next });
-                    setActive(k);
-                    clearTimeout(fade.current);
-                    fade.current = window.setTimeout(() => setActive(""), 340);
-                  }}
-                />
-                <small className="flex justify-between text-xs text-muted-foreground">
-                  2 m <span>18 m</span>
-                </small>
+                {k === "speak" ? <Mic size={16} /> : <Headphones size={16} />}
+                {k === "speak"
+                  ? "自分の声が届く距離"
+                  : "相手の声が聞こえる距離"}
+                <span className="ml-auto tabular-nums">{ranges[k] / 20} m</span>
               </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
+              <Slider
+                aria-labelledby={k}
+                min={40}
+                max={360}
+                step={10}
+                value={[ranges[k]]}
+                onValueChange={(value) => {
+                  const next = {
+                    ...ranges,
+                    [k]: Array.isArray(value) ? value[0] : value,
+                  };
+                  setRanges(next);
+                  send({ type: "range", ...next });
+                  setActive(k);
+                  clearTimeout(fade.current);
+                  fade.current = window.setTimeout(() => setActive(""), 340);
+                }}
+              />
+              <small className="flex justify-between text-xs text-muted-foreground">
+                2 m <span>18 m</span>
+              </small>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
       <footer className="absolute bottom-6 flex items-center gap-1 rounded-xl border bg-card p-1 shadow-sm">
         <Button
           variant="ghost"
@@ -492,12 +448,7 @@ function Home() {
           className="absolute bottom-6 left-3 pointer-fine:hidden"
           aria-label="吹き出し"
           onClick={() => {
-            if (
-              view &&
-              me &&
-              !view.editor.getViewportPageBounds().containsPoint(me)
-            )
-              view.editor.centerOnPoint(me);
+            revealSelf();
             setEditing(true);
             setPanel(false);
           }}

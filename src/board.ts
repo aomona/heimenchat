@@ -1,3 +1,4 @@
+import { createCamera, type CameraView } from "./camera";
 import { Motion, type Point } from "./motion";
 import { Application, Graphics, Container, Text } from "pixi.js";
 import type { Person } from "./model";
@@ -40,7 +41,8 @@ function avatar(p: Person, self: boolean) {
 export async function board(
   host: HTMLElement,
   state: () => { people: Record<string, Person>; id: string },
-  camera: () => { x: number; y: number; z: number },
+  update: (view: CameraView) => void,
+  move: (x: number, y: number, drag: boolean) => void,
   local: () => (Point & { drag: boolean }) | null,
   overlays: Map<string, HTMLElement>,
   selfPosition: { current: Point | null },
@@ -54,14 +56,28 @@ export async function board(
     autoDensity: true,
   });
   host.appendChild(app.canvas);
-  const nodes = new Map<string, { sprite: Container; motion: Motion }>();
+  const camera = createCamera(
+    app,
+    () => selfPosition.current ?? state().people[state().id] ?? null,
+    move,
+    update,
+  );
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const nodes = new Map<
+    string,
+    { sprite: Container; motion: Motion; presence: number }
+  >();
   app.ticker.add(({ deltaMS }) => {
-    const { x, y, z } = camera();
-    app.stage.pivot.set(x, y);
-    app.stage.scale.set(z);
+    const { x, y, z } = camera.frame(deltaMS);
     const { people, id } = state();
     for (const [key, n] of nodes)
       if (!people[key]) {
+        n.presence = reduced.matches
+          ? 0
+          : Math.max(0, n.presence - deltaMS / 150);
+        n.sprite.alpha = n.presence;
+        n.sprite.scale.set(0.86 + 0.14 * n.presence);
+        if (n.presence > 0) continue;
         n.sprite.destroy({ children: true });
         nodes.delete(key);
       }
@@ -70,10 +86,18 @@ export async function board(
       let n = nodes.get(p.id);
       if (!n) {
         n = {
-          sprite: app.stage.addChild(avatar(p, self)),
+          sprite: camera.vp.addChild(avatar(p, self)),
           motion: new Motion(p),
+          presence: 0,
         };
         nodes.set(p.id, n);
+      }
+      if (n.presence < 1) {
+        n.presence = reduced.matches
+          ? 1
+          : Math.min(1, n.presence + deltaMS / 220);
+        n.sprite.alpha = 1 - (1 - n.presence) ** 3;
+        n.sprite.scale.set(0.8 + 0.2 * n.sprite.alpha);
       }
       const predicted = self ? local() : null;
       const pos = n.motion;
@@ -95,5 +119,8 @@ export async function board(
       }
     }
   });
-  return () => app.destroy(true, { children: true });
+  return () => {
+    camera.destroy();
+    app.destroy(true, { children: true });
+  };
 }

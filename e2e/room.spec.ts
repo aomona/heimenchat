@@ -110,3 +110,74 @@ test("local drag moves the range overlay without a server echo", async ({
     .toBeGreaterThan(755);
   await page.mouse.up();
 });
+
+test("camera pans, anchors zoom at cursor and coasts after drag", async ({
+  page,
+}) => {
+  await page.routeWebSocket("**/ws", (socket) =>
+    socket.send(
+      JSON.stringify({
+        id: "local",
+        people: [
+          {
+            id: "local",
+            name: "test",
+            x: 400,
+            y: 240,
+            hear: 180,
+            speak: 140,
+            live: false,
+          },
+        ],
+      }),
+    ),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "音声の距離" }).click();
+  const ring = page.locator("[data-range=speak]");
+  const position = async () => {
+    const box = (await ring.boundingBox())!;
+    return {
+      x: box.x + box.width / 2,
+      y: box.y + box.height / 2,
+      w: box.width,
+    };
+  };
+  await expect.poll(async () => (await position()).x).toBeCloseTo(640, 0);
+  await page.mouse.move(500, 300);
+  await page.mouse.wheel(90, 40);
+  await expect.poll(async () => (await position()).x).toBeCloseTo(550, 0);
+  const canvas = page.locator(".board canvas");
+  await canvas.dispatchEvent("wheel", {
+    clientX: 500,
+    clientY: 300,
+    deltaY: -77,
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  await expect.poll(async () => (await position()).w).toBeGreaterThan(556);
+  const zoomed = await position();
+  expect(zoomed.x).toBeCloseTo(500 + (50 * zoomed.w) / 280, 0);
+  expect(zoomed.y).toBeCloseTo(300 + (20 * zoomed.w) / 280, 0);
+  // Fix the release velocity independently of CI rendering and automation latency.
+  const cdp = await page.context().newCDPSession(page);
+  const start = Date.now() / 1000 - 0.2;
+  for (let i = 0; i <= 8; i++) {
+    await cdp.send("Input.dispatchMouseEvent", {
+      type: i === 0 ? "mousePressed" : i === 8 ? "mouseReleased" : "mouseMoved",
+      x: 100 + Math.min(7, i) * 40,
+      y: 240,
+      button: "left",
+      buttons: i === 8 ? 0 : 1,
+      clickCount: 1,
+      timestamp: start + i * 0.02,
+    });
+  }
+  const before = { x: zoomed.x + 280 };
+  await expect
+    .poll(async () => (await position()).x)
+    .toBeGreaterThan(before.x + 5);
+  await page.getByRole("button", { name: "自分の位置に戻る" }).click();
+  await expect.poll(async () => (await position()).x).toBeCloseTo(640, 0);
+});

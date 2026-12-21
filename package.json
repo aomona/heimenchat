@@ -19,12 +19,12 @@
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "lucide-react": "^1.94.0",
+    "pixi-viewport": "^7.1.0",
     "pixi.js": "^8.24.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "shadcn": "^4.24.1",
     "tailwindcss": "^4.3.5",
-    "tldraw": "^5.7.0",
     "tw-animate-css": "^1.5.0",
     "zustand": "^5.1.0"
   },
