@@ -127,7 +127,7 @@ export function SettingsModal({
         if (!open && !busy) onClose();
       }}
     >
-      <DialogContent className="h-[min(92svh,540px)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden md:grid-rows-1 lg:h-[min(92svh,350px)] p-0 sm:max-w-[min(94vw,900px)] md:grid-cols-[186px_minmax(0,1fr)]">
+      <DialogContent className="h-[min(92svh,494px)] sm:h-[min(92svh,540px)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden md:grid-rows-1 lg:h-[min(92svh,350px)] p-0 sm:max-w-[min(94vw,900px)] md:grid-cols-[186px_minmax(0,1fr)]">
         <nav className="flex gap-1 border-b bg-muted/40 p-2 pr-11 md:flex-col md:border-b-0 md:border-r md:p-3 md:py-6">
           <p className="hidden px-3 pb-2 text-xs font-semibold text-muted-foreground md:block">
             ユーザー設定
@@ -283,11 +283,20 @@ export function SettingsModal({
               </p>
             )}
             <div className="min-h-5" />
-            <DialogFooter className="mt-auto -mx-5 -mb-5 md:-mx-7 md:-mb-7">
-              <Button variant="outline" disabled={busy} onClick={onClose}>
+            <DialogFooter className="mt-auto -mx-5 -mb-5 flex-row justify-between sm:justify-end md:-mx-7 md:-mb-7">
+              <Button
+                className="px-2 sm:px-2.5"
+                variant="outline"
+                disabled={busy}
+                onClick={onClose}
+              >
                 {first ? "そのまま入る" : "キャンセル"}
               </Button>
-              <Button disabled={busy} onClick={save}>
+              <Button
+                className="px-2 sm:px-2.5"
+                disabled={busy}
+                onClick={save}
+              >
                 {first ? "保存して広場へ" : "変更を保存"}
               </Button>
             </DialogFooter>

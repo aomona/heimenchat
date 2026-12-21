@@ -1,5 +1,36 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator } from "@playwright/test";
 import { register, authenticator } from "./passkey";
+
+async function expectFooterLayout(
+  modal: Locator,
+  cancelLabel: string,
+  saveLabel: string,
+) {
+  const footer = modal.locator('[data-slot="dialog-footer"]');
+  const cancel = modal.getByRole("button", { name: cancelLabel, exact: true });
+  const save = modal.getByRole("button", { name: saveLabel, exact: true });
+  await expect(footer).toBeVisible();
+  await expect(cancel).toBeVisible();
+  await expect(save).toBeVisible();
+  await expect(footer).toHaveCSS("flex-direction", "row");
+  const cancelBounds = (await cancel.boundingBox())!;
+  const saveBounds = (await save.boundingBox())!;
+  const footerBounds = (await footer.boundingBox())!;
+  const modalBounds = (await modal.boundingBox())!;
+  expect(Math.abs(cancelBounds.y - saveBounds.y)).toBeLessThanOrEqual(1);
+  expect(cancelBounds.x + cancelBounds.width).toBeLessThanOrEqual(saveBounds.x);
+  expect(cancelBounds.x).toBeGreaterThanOrEqual(modalBounds.x);
+  expect(saveBounds.x + saveBounds.width).toBeLessThanOrEqual(
+    modalBounds.x + modalBounds.width + 1,
+  );
+  expect(cancelBounds.x).toBeGreaterThanOrEqual(footerBounds.x);
+  expect(saveBounds.x + saveBounds.width).toBeLessThanOrEqual(
+    footerBounds.x + footerBounds.width + 1,
+  );
+  expect(await footer.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+}
 test("passkey creation, logout, replay prevention and discoverable sign-in", async ({
   page,
   request,
@@ -88,20 +119,56 @@ test("profile persists and one account has one live socket across reloads", asyn
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await register(page);
+  await page.evaluate(() => sessionStorage.setItem("onboarding", "1"));
+  await page.reload();
+  const onboarding = page.getByRole("dialog");
+  await expect(onboarding).toBeVisible();
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 810 });
+    await onboarding.evaluate(async (el) => {
+      await Promise.all(el.getAnimations().map((a) => a.finished));
+    });
+    await expectFooterLayout(onboarding, "そのまま入る", "保存して広場へ");
+    await expect
+      .poll(() =>
+        onboarding.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      )
+      .toBe(true);
+  }
+  await onboarding
+    .getByRole("button", { name: "そのまま入る", exact: true })
+    .click();
+  await expect(onboarding).toHaveCount(0);
+  await expect(page.getByRole("img", { name: "ミニマップ" })).toBeVisible();
   const sockets: string[] = [];
   page.on("websocket", (ws) => sockets.push(ws.url()));
   await page.getByRole("button", { name: "設定", exact: true }).click();
-  for (const width of [1280, 390]) {
+  for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 810 });
     const modal = page.getByRole("dialog");
     await modal.evaluate(async (el) => {
       await Promise.all(el.getAnimations().map((a) => a.finished));
     });
-    const bounds = await modal.boundingBox();
+    const bounds = (await modal.boundingBox())!;
+    expect(bounds.height).toBe(width === 1280 ? 350 : 494);
+    await expectFooterLayout(modal, "キャンセル", "変更を保存");
     const candidates = await modal
-      .locator('button[aria-label="beam"],button[aria-label="abstract"]')
-      .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().top));
-    expect(candidates[0]).toEqual(candidates[1]);
+      .locator('button[aria-label="beam"]')
+      .locator("..")
+      .locator(":scope > button")
+      .evaluateAll((nodes) =>
+        nodes.map((n) => {
+          const bounds = n.getBoundingClientRect();
+          return { top: bounds.top, width: bounds.width };
+        }),
+      );
+    expect(candidates).toHaveLength(8);
+    expect(
+      candidates.every((candidate) => candidate.top === candidates[0].top),
+    ).toBe(true);
+    expect(
+      Math.max(...candidates.map((candidate) => candidate.width)),
+    ).toBeLessThanOrEqual(40);
     await modal.getByRole("button", { name: "音声", exact: true }).click();
     expect(await modal.boundingBox()).toEqual(bounds);
     await modal
@@ -158,4 +225,86 @@ test("a new login on another device evicts the old socket, not the account", asy
   await page.close();
   await expect(other.getByText("1 人")).toBeVisible();
   await other.close();
+});
+test("reconnect after explicit disconnect via footer is manual and compact on mobile", async ({
+  page,
+}) => {
+  await register(page);
+  await expect(page.getByText("1 人")).toBeVisible();
+  await page.getByRole("button", { name: "広場から退出" }).click();
+  await expect(page.getByText("切断されました").first()).toBeVisible();
+  const reconnect = page.getByRole("button", { name: "再接続する" });
+  await expect(reconnect).toBeVisible();
+  // Reconnection is manual only: the session stays disconnected until clicked.
+  await page.waitForTimeout(500);
+  await expect(page.getByText("1 人")).toHaveCount(0);
+  await expect(page.getByText("切断されました").first()).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 810 });
+  const notice = page
+    .locator(".notice")
+    .filter({ hasText: "切断されました" });
+  await expect
+    .poll(() => notice.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    .toBe(true);
+  await reconnect.click();
+  await expect(page.getByText("1 人")).toBeVisible();
+});
+test("reconnect after another tab replaces the session", async ({
+  page,
+}) => {
+  await register(page);
+  await expect(page.getByText("1 人")).toBeVisible();
+  const other = await page.context().newPage();
+  await other.goto("/");
+  await expect(other.getByText("1 人")).toBeVisible();
+  await expect(
+    page.getByText("別の接続で入室しました").first(),
+  ).toBeVisible();
+  await expect(
+    page.locator('header [data-slot="badge"] em'),
+  ).toHaveCSS("background-color", "rgb(252, 176, 94)");
+  await expect(page.getByRole("img", { name: "ミニマップ" })).toHaveCount(0);
+  await page.getByRole("button", { name: "再接続する" }).click();
+  await expect(page.getByText("1 人")).toBeVisible();
+  await expect(
+    other.getByText("別の接続で入室しました").first(),
+  ).toBeVisible();
+  await other.close();
+  await expect(page.getByText("1 人")).toBeVisible();
+});
+test("badge dot tracks the welcome state and the reconnect button stays clickable at 320px", async ({
+  page,
+}) => {
+  await register(page);
+  const dot = page.locator('header [data-slot="badge"] em');
+  const badge = page.locator('header [data-slot="badge"]');
+  await expect(dot).toHaveCSS("background-color", "rgb(71, 220, 120)");
+  await expect(badge).toHaveText("1 人");
+  await expect(page.getByRole("img", { name: "ミニマップ" })).toBeVisible();
+  await page.getByRole("button", { name: "広場から退出" }).click();
+  await expect(page.getByText("切断されました").first()).toBeVisible();
+  await expect(dot).toHaveCSS("background-color", "rgb(252, 176, 94)");
+  await expect(badge).toHaveText("切断されました");
+  await expect(page.getByRole("img", { name: "ミニマップ" })).toHaveCount(0);
+  const notice = page.locator(".notice").filter({ hasText: "切断されました" });
+  await expect(notice).toHaveCSS("z-index", "20");
+  const reconnect = page.getByRole("button", { name: "再接続する" });
+  await expect(reconnect).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 810 });
+  // The minimap is hidden while disconnected, so nothing may cover the button.
+  await expect
+    .poll(() =>
+      reconnect.evaluate((el) => {
+        const bounds = el.getBoundingClientRect();
+        const top = document.elementFromPoint(
+          bounds.x + bounds.width / 2,
+          bounds.y + bounds.height / 2,
+        );
+        return top === el || el.contains(top);
+      }),
+    )
+    .toBe(true);
+  await reconnect.click();
+  await expect(badge).toHaveText("1 人");
+  await expect(dot).toHaveCSS("background-color", "rgb(71, 220, 120)");
 });

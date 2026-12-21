@@ -1,5 +1,6 @@
-import { register } from "./passkey";
+import { register, authenticator } from "./passkey";
 import { test, expect } from "@playwright/test";
+import { randomUUID } from "node:crypto";
 test("two guests share movement, ranges and chat", async ({ browser }) => {
   const a = await browser.newPage(),
     b = await browser.newPage();
@@ -181,4 +182,102 @@ test("camera pans, anchors zoom at cursor and coasts after drag", async ({
     .toBeGreaterThan(before.x + 5);
   await page.getByRole("button", { name: "自分の位置に戻る" }).click();
   await expect.poll(async () => (await position()).x).toBeCloseTo(640, 0);
+});
+
+const welcome = (id: string) =>
+  JSON.stringify({
+    id,
+    voice: false,
+    people: [
+      { id, name: "test", x: 400, y: 240, hear: 180, speak: 140, live: false },
+    ],
+  });
+
+test("badge stays orange until a welcome listing self arrives, then turns green", async ({
+  page,
+}) => {
+  let server: { send: (message: string) => void } | undefined;
+  await page.routeWebSocket("**/ws", (socket) => {
+    server = socket;
+    // A welcome that does not list the recipient must not mark the room connected.
+    socket.send(JSON.stringify({ id: "ghost", voice: false, people: [] }));
+  });
+  await authenticator(page);
+  await page.goto("/");
+  await page.getByText("アカウントを作成").click();
+  await page.getByLabel("表示名").fill("テスト" + randomUUID().slice(0, 8));
+  await page.getByRole("button", { name: "Create with passkey" }).click();
+  await expect.poll(() => server !== undefined).toBe(true);
+  // Board mount takes longer than frame delivery, so the invalid welcome above
+  // has already been processed by the time the canvas appears.
+  await expect(page.locator(".board canvas")).toBeVisible();
+  const dot = page.locator('header [data-slot="badge"] em');
+  const badge = page.locator('header [data-slot="badge"]');
+  await expect(dot).toHaveCSS("background-color", "rgb(252, 176, 94)");
+  await expect(badge).toHaveText("接続中");
+  await expect(page.getByRole("img", { name: "ミニマップ" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "再接続する" })).toHaveCount(0);
+  server!.send(welcome("me"));
+  await expect(dot).toHaveCSS("background-color", "rgb(71, 220, 120)");
+  await expect(badge).toHaveText("1 人");
+  // The valid welcome sets me, which auto-opens the onboarding dialog; the
+  // modal hides the rest of the page from accessibility, so finish onboarding
+  // before asserting the minimap.
+  await page.getByText("そのまま入る").click();
+  await expect(page.getByRole("img", { name: "ミニマップ" })).toBeVisible();
+});
+
+test("server-side close turns the badge orange, hides the minimap and offers manual reconnect", async ({
+  page,
+}) => {
+  let server:
+    | { send: (message: string) => void; close: () => void }
+    | undefined;
+  await page.routeWebSocket("**/ws", (socket) => {
+    server = socket;
+    socket.send(welcome("me"));
+  });
+  await register(page);
+  const dot = page.locator('header [data-slot="badge"] em');
+  const badge = page.locator('header [data-slot="badge"]');
+  await expect(dot).toHaveCSS("background-color", "rgb(71, 220, 120)");
+  await expect(badge).toHaveText("1 人");
+  await expect.poll(() => server !== undefined).toBe(true);
+  server!.close();
+  await expect(page.getByText("切断されました").first()).toBeVisible();
+  await expect(dot).toHaveCSS("background-color", "rgb(252, 176, 94)");
+  await expect(badge).toHaveText("切断されました");
+  await expect(page.getByRole("img", { name: "ミニマップ" })).toHaveCount(0);
+  const notice = page.locator(".notice").filter({ hasText: "切断されました" });
+  await expect(notice).toHaveCSS("z-index", "20");
+  const reconnect = page.getByRole("button", { name: "再接続する" });
+  await expect(reconnect).toBeVisible();
+  // Reconnection is manual only: no auto-reconnect while waiting.
+  await page.waitForTimeout(500);
+  await expect(badge).toHaveText("切断されました");
+  await reconnect.click();
+  await expect(badge).toHaveText("1 人");
+  await expect(dot).toHaveCSS("background-color", "rgb(71, 220, 120)");
+  await expect(page.getByRole("img", { name: "ミニマップ" })).toBeVisible();
+});
+
+test("a replaced notice keeps the badge orange with a reconnect button and no minimap", async ({
+  page,
+}) => {
+  let server: { send: (message: string) => void } | undefined;
+  await page.routeWebSocket("**/ws", (socket) => {
+    server = socket;
+    socket.send(welcome("me"));
+  });
+  await register(page);
+  const dot = page.locator('header [data-slot="badge"] em');
+  await expect(dot).toHaveCSS("background-color", "rgb(71, 220, 120)");
+  await expect.poll(() => server !== undefined).toBe(true);
+  server!.send(JSON.stringify({ replaced: true }));
+  await expect(
+    page.getByText("別の接続で入室しました").first(),
+  ).toBeVisible();
+  await expect(dot).toHaveCSS("background-color", "rgb(252, 176, 94)");
+  await expect(page.getByRole("button", { name: "再接続する" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "ミニマップ" })).toHaveCount(0);
 });

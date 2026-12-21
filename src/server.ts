@@ -1,4 +1,6 @@
 import { Accounts } from "./auth.server";
+import { issueToken } from "./moq.server";
+import { Ink } from "./ink.server";
 import start from "@tanstack/react-start/server-entry";
 import type * as CF from "@cloudflare/workers-types";
 import { clamp, sound, type Person } from "./model";
@@ -7,6 +9,9 @@ type Env = {
   SPACES: CF.DurableObjectNamespace;
   SFU_APP_ID?: string;
   SFU_APP_SECRET?: string;
+  MOQ_ACCOUNT_ID?: string;
+  MOQ_API_TOKEN?: string;
+  MOQ_RELAY_ID?: string;
 };
 type Socket = CF.WebSocket;
 type Guest = Person & {
@@ -18,9 +23,11 @@ type Guest = Person & {
   move: number;
   chat: number;
   join: number;
+  moq: number[];
   cancelled?: boolean;
 };
 declare const WebSocketPair: typeof CF.WebSocketPair;
+declare const WebSocketRequestResponsePair: typeof CF.WebSocketRequestResponsePair;
 export default {
   async fetch(req: Request, env: Env) {
     const url = new URL(req.url);
@@ -51,14 +58,27 @@ export default {
     return start.fetch(req);
   },
 };
-function person({ id, name, icon, x, y, hear, speak, live }: Guest): Person {
-  return { id, name, icon, x, y, hear, speak, live };
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function person({
+  id,
+  name,
+  icon,
+  x,
+  y,
+  hear,
+  speak,
+  live,
+  screen,
+}: Guest): Person {
+  return { id, name, icon, x, y, hear, speak, live, screen };
 }
 function send(ws: Socket, data: unknown) {
   if (ws.readyState === 1) ws.send(JSON.stringify(data));
 }
 export class Space {
   accounts: Accounts;
+  private ink = new Ink();
   users = new Map<Socket, Guest>();
   dirty = new Set<Guest>();
   busy = new Set<Socket>();
@@ -67,6 +87,12 @@ export class Space {
     private env: Env,
   ) {
     this.accounts = new Accounts(ctx.storage.sql);
+    this.ctx.setWebSocketAutoResponse(
+      new WebSocketRequestResponsePair(
+        JSON.stringify({ type: "ping" }),
+        JSON.stringify({ type: "pong" }),
+      ),
+    );
     const restored = new Set<string>();
     for (const ws of ctx.getWebSockets()) {
       const g = ws.deserializeAttachment() as Guest;
@@ -108,6 +134,7 @@ export class Space {
             this.update(g);
           }
       });
+    if (path === "/api/auth/moq") return this.moq(req);
     if (path !== "/ws")
       return this.accounts.handle(req, (id) => {
         for (const [ws, g] of this.users)
@@ -157,6 +184,7 @@ export class Space {
       move: 0,
       chat: 0,
       join: 0,
+      moq: [],
     };
     this.users.set(ws, g);
     this.ctx.waitUntil(this.scheduleExpiry(g.expires));
@@ -166,11 +194,64 @@ export class Space {
       voice: !!(this.env.SFU_APP_ID && this.env.SFU_APP_SECRET),
       people: Array.from(this.users.values(), person),
     });
+    send(ws, this.ink.snapshot());
     this.all({ people: [person(g)] });
     return new Response(null, {
       status: 101,
       webSocket: client,
     } as ResponseInit);
+  }
+  private async moq(req: Request) {
+    const url = new URL(req.url);
+    const fail = (error: string, status = 400) =>
+      Response.json(
+        { error },
+        { status, headers: { "Cache-Control": "no-store" } },
+      );
+    if (
+      req.method !== "POST" ||
+      req.headers.get("Origin") !== url.origin ||
+      req.headers.get("Content-Type") !== "application/json"
+    )
+      return fail("不正なリクエストです", 403);
+    const user = await this.accounts.session(req);
+    if (!user) return fail("ログインしてください", 401);
+    const entry = Array.from(this.users.entries()).find(
+      ([, g]) => g.authId === user.id,
+    );
+    if (!entry) return fail("広場に接続してからお試しください", 403);
+    const [ws, g] = entry;
+    const now = Date.now();
+    // Watching and publishing each need a token, so allow a burst of up to
+    // 12 requests per minute per connection instead of one every 10 seconds.
+    const stamps: number[] = Array.isArray(g.moq) ? g.moq : [];
+    const recent = stamps.filter((t) => now - t < 60000);
+    if (recent.length >= 12)
+      return fail("しばらく待ってからお試しください", 429);
+    let publish: unknown;
+    try {
+      publish = (await req.json()).publish;
+    } catch {
+      return fail("不正なリクエストです");
+    }
+    if (typeof publish !== "boolean") return fail("不正なリクエストです");
+    g.moq = [...recent, now];
+    ws.serializeAttachment(g);
+    try {
+      const token = await issueToken(this.env, this.ctx.storage, publish);
+      return Response.json(
+        { token },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    } catch (e) {
+      // Log only the thrown reason class/message; these carry no
+      // credential material or URLs.
+      console.error(
+        "moq issue failed:",
+        e instanceof Error ? `${e.name}: ${e.message}` : "unknown error",
+      );
+      return fail("画面共有を開始できませんでした", 502);
+    }
   }
   all(data: unknown) {
     for (const ws of this.users.keys()) send(ws, data);
@@ -203,9 +284,11 @@ export class Space {
     if (!g) return;
     g.cancelled = true;
     g.live = false;
+    delete g.screen;
     this.busy.delete(ws);
     this.users.delete(ws);
     this.dirty.delete(g);
+    this.ink.leave(g.id, (value) => this.all(value));
     this.all({ left: g.id });
     this.update();
     if (ws.readyState === 1) {
@@ -240,6 +323,18 @@ export class Space {
           hear = clamp(m.hear, 360, 40);
         Object.assign(g, { speak, hear });
         this.update(g);
+      } else if (m.type === "screen") {
+        const screen: unknown = m.screen;
+        if (
+          screen !== null &&
+          (typeof screen !== "string" || !UUID.test(screen))
+        )
+          return;
+        if (screen) g.screen = screen;
+        else delete g.screen;
+        this.update(g);
+      } else if (m.type === "ink" || m.type === "undo") {
+        this.ink.handle(g.id, m, (value) => this.all(value));
       } else if (m.type === "chat" && typeof m.text === "string") {
         if (m.draft && m.text && now - g.chat < 45) return;
         g.chat = now;

@@ -28,6 +28,8 @@ import {
   MessageCircle,
 } from "lucide-react";
 import { Voice } from "../voice";
+import { useShare, Screen } from "../share";
+import { usePen } from "../pen";
 import type { Person } from "../model";
 import "../style.css";
 export const Route = createFileRoute("/")({ component: Home });
@@ -75,6 +77,16 @@ function Home() {
     if (socket.current?.readyState === 1)
       socket.current.send(JSON.stringify(data));
   }
+  const share = useShare(id, send);
+  const sharing = useRef(share);
+  useEffect(() => {
+    sharing.current = share;
+  });
+  const pen = usePen(id, send, view);
+  const penRef = useRef(pen);
+  useEffect(() => {
+    penRef.current = pen;
+  });
   function stop(message = "音声に参加") {
     voice.current?.close();
     voice.current = null;
@@ -185,15 +197,50 @@ function Home() {
             : null,
         overlays.current,
         selfPosition,
+        (pid, self) => voice.current?.speaking(pid, self) ?? 0,
       );
       if (disposed) destroy();
     });
     const ws = new WebSocket(location.origin.replace(/^http/, "ws") + "/ws");
     socket.current = ws;
+    let replaced = false,
+      welcomed = false,
+      closed = false,
+      heartbeat = 0,
+      pongTimer = 0,
+      handshakeTimer = 0;
+    function cleanTimers() {
+      clearTimeout(handshakeTimer);
+      clearInterval(heartbeat);
+      clearTimeout(pongTimer);
+      window.removeEventListener("offline", onOffline);
+      document.removeEventListener("visibilitychange", onVisibility);
+    }
+    function ping() {
+      if (ws.readyState !== 1 || !welcomed) return;
+      ws.send(JSON.stringify({ type: "ping" }));
+      clearTimeout(pongTimer);
+      pongTimer = window.setTimeout(() => ws.close(), 8000);
+    }
+    function onOffline() {
+      ws.close();
+    }
+    function onVisibility() {
+      if (document.visibilityState === "visible") {
+        if (welcomed) ping();
+      } else clearTimeout(pongTimer);
+    }
+    handshakeTimer = window.setTimeout(() => {
+      if (!welcomed) ws.close();
+    }, 10000);
+    window.addEventListener("offline", onOffline);
+    document.addEventListener("visibilitychange", onVisibility);
     function leave() {
       if (socket.current !== ws) return;
+      cleanTimers();
+      sharing.current.stop();
       stop();
-      send({ type: "leave" });
+      if (ws.readyState === 1) ws.send(JSON.stringify({ type: "leave" }));
       ws.close(1000, "Leaving");
       socket.current = null;
     }
@@ -203,9 +250,13 @@ function Home() {
     }
     window.addEventListener("pagehide", leave);
     window.addEventListener("pageshow", restore);
-    let replaced = false;
     ws.onmessage = (e) => {
+      if (socket.current !== ws) return;
       const m = JSON.parse(e.data);
+      if (m.type === "pong") {
+        clearTimeout(pongTimer);
+        return;
+      }
       if (m.replaced) {
         replaced = true;
         leave();
@@ -222,9 +273,18 @@ function Home() {
         void voice.current.sync();
         return;
       }
-      if (m.id) {
+      if ("ink" in m || "erase" in m || "inkSnapshot" in m) {
+        penRef.current.receive(m);
+        return;
+      }
+      if (m.id && !welcomed) {
+        const list = Array.isArray(m.people) ? m.people : [];
+        if (!list.some((p: Person) => p?.id === m.id)) return;
+        welcomed = true;
+        clearTimeout(handshakeTimer);
         useRoom.setState({ id: m.id, enabled: m.voice });
-        setStatus("接続済み");
+        clearInterval(heartbeat);
+        heartbeat = window.setInterval(ping, 20000);
       }
       if (m.people || m.left) {
         const people = { ...useRoom.getState().people };
@@ -237,13 +297,17 @@ function Home() {
       if (m.left) bubble(m.left, "", false);
     };
     ws.onclose = (event) => {
+      if (closed) return;
+      closed = true;
+      cleanTimers();
       if (event.code === 4001) location.replace("/login");
+      sharing.current.stop();
       stop();
       useRoom.setState(empty);
       setStatus(
         replaced || event.code === 4002
           ? "別の接続で入室しました"
-          : "切断されました。再読み込みしてください",
+          : "切断されました",
       );
     };
     const timer = setInterval(() => {
@@ -259,6 +323,7 @@ function Home() {
       clearTimeout(fade.current);
       expiry.current.forEach(clearTimeout);
       clearInterval(timer);
+      cleanTimers();
       ws.onclose = ws.onmessage = null;
       window.removeEventListener("pagehide", leave);
       window.removeEventListener("pageshow", restore);
@@ -318,9 +383,9 @@ function Home() {
         >
           <em
             className="size-2 rounded-full"
-            style={{ background: id ? "#47dc78" : "#fcb05e" }}
+            style={{ background: id && people[id] ? "#47dc78" : "#fcb05e" }}
           />
-          {id ? Object.keys(people).length + " 人" : status}
+          {id && people[id] ? Object.keys(people).length + " 人" : status}
         </Badge>
         <Button
           variant="outline"
@@ -357,10 +422,11 @@ function Home() {
             ))}
         </div>
         <div ref={host} className="board" />
+        {pen.layer}
         {Object.values(people).map((p) => {
           const input = editing && p.id === id,
             msg = bubbles[p.id];
-          if (!input && !msg) return null;
+          if (!input && !msg && !(p.screen && me)) return null;
           const below = p.y - y < h * 0.4;
           return (
             <div
@@ -376,49 +442,63 @@ function Home() {
                 } as React.CSSProperties
               }
             >
-              <div
-                className={"bubble " + (msg?.draft && !input ? "typing" : "")}
-              >
-                {input ? (
-                  <textarea
-                    rows={1}
-                    autoFocus
-                    aria-label="吹き出し"
-                    maxLength={160}
-                    value={draft}
-                    onChange={(e) => {
-                      const text = e.target.value;
-                      setDraft(text);
-                      latest.current = text;
-                      if (!pending.current)
-                        pending.current = window.setTimeout(() => {
-                          pending.current = 0;
-                          send({
-                            type: "chat",
-                            text: latest.current,
-                            draft: true,
-                          });
-                        }, 80);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.nativeEvent.isComposing || e.keyCode === 229)
-                        return;
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        finish(draft.trim());
-                      }
-                      if (e.key === "Escape") finish("");
-                    }}
-                  />
-                ) : (
-                  msg.text
-                )}
-              </div>
+              {p.screen && me && (
+                <Screen
+                  person={p}
+                  me={me}
+                  stream={share.stream}
+                  left={p.x - x > w / 2}
+                />
+              )}
+              {(input || msg) && (
+                <div
+                  className={
+                    "bubble " + (msg?.draft && !input ? "typing" : "")
+                  }
+                >
+                  {input ? (
+                    <textarea
+                      rows={1}
+                      autoFocus
+                      aria-label="吹き出し"
+                      maxLength={160}
+                      value={draft}
+                      onChange={(e) => {
+                        const text = e.target.value;
+                        setDraft(text);
+                        latest.current = text;
+                        if (!pending.current)
+                          pending.current = window.setTimeout(() => {
+                            pending.current = 0;
+                            send({
+                              type: "chat",
+                              text: latest.current,
+                              draft: true,
+                            });
+                          }, 80);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing || e.keyCode === 229)
+                          return;
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          finish(draft.trim());
+                        }
+                        if (e.key === "Escape") finish("");
+                      }}
+                    />
+                  ) : (
+                    msg.text
+                  )}
+                </div>
+              )}
             </div>
           );
         })}
       </div>
-      {view && <Minimap view={view} people={Object.values(people)} me={me} />}
+      {view && id && (
+        <Minimap view={view} people={Object.values(people)} me={me} />
+      )}
       <Card
         inert={!panel}
         data-open={panel}
@@ -441,7 +521,7 @@ function Home() {
           {!settings && controls}
         </CardContent>
       </Card>
-      <footer className="absolute bottom-6 flex items-center gap-1 rounded-xl border bg-card p-1 shadow-sm">
+      <footer className="absolute bottom-6 flex max-w-[calc(100vw-24px)] flex-wrap items-center justify-center gap-1 rounded-xl border bg-card p-1 shadow-sm">
         <Button
           variant="ghost"
           size="icon"
@@ -474,6 +554,8 @@ function Home() {
         >
           <SlidersHorizontal />
         </Button>
+        {share.button}
+        {pen.buttons}
         <Separator orientation="vertical" className="h-5!" />
         <Button
           variant="destructive"
@@ -500,9 +582,28 @@ function Home() {
           <MessageCircle size={16} />
         </Button>
       )}
-      {!id && <div className="notice">{status}</div>}
+      {!id && (
+        <div className="notice pointer-events-auto! z-20 flex max-w-[calc(100vw-24px)] flex-wrap items-center justify-center gap-2 max-sm:text-sm">
+          {status}
+          {(status === "別の接続で入室しました" ||
+            status === "切断されました") && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => location.reload()}
+            >
+              再接続する
+            </Button>
+          )}
+        </div>
+      )}
       {enabled && audio === "音声を再試行" && (
         <div className="notice">音声接続に失敗しました</div>
+      )}
+      {typeof share.notice === "string" ? (
+        <div className="notice">{share.notice}</div>
+      ) : (
+        share.notice
       )}
     </main>
   );

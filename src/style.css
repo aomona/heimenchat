@@ -187,7 +187,8 @@
 }
 .anchor {
   position: absolute;
-
+  width: 0;
+  height: 0;
   pointer-events: none;
   z-index: 1;
 }
@@ -334,6 +335,216 @@
   .ringZone,
   .adjust,
   button[data-slot="button"] {
+    transition: none;
+  }
+}
+.screenPanel {
+  position: absolute;
+  left: 0;
+  bottom: 30px;
+  translate: -50% 0;
+  width: min(320px, 50cqw);
+  aspect-ratio: 16 / 9;
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  pointer-events: auto;
+  cursor: zoom-in;
+  color: inherit;
+  font: inherit;
+  transform-origin: center bottom;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #101014;
+  box-shadow:
+    inset 0 0 0 1px #fff2,
+    0 4px 14px #0004;
+}
+.screenPanel[data-pen-mode="true"] {
+  pointer-events: none;
+}
+/* The share panel yields the screen while the owner is absorbed into a
+   cluster facepile (it comes back on zoom) or while a chat bubble is open
+   (the bubble and the panel share the same anchor space). */
+.anchor.clustered .screenPanel,
+.anchor:has(.bubble) .screenPanel {
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 160ms ease,
+    filter 120ms linear;
+}
+.screenPanel:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+.screenPanel video,
+.screenPanel canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.screenPanel canvas {
+  opacity: 0;
+}
+.screenPanel canvas[data-ready="true"] {
+  opacity: 1;
+}
+.screenPanel canvas[data-error="true"] {
+  opacity: 0;
+}
+.screenPanelStatus {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  pointer-events: none;
+  background: #101014;
+  color: #f4f4f5;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+.screenPanelDialog {
+  --screen-dialog-width: min(1600px, calc(100vw - 32px));
+  --screen-dialog-height: min(900px, calc(100dvh - 32px));
+  position: fixed;
+  inset: 0;
+  top: 0;
+  left: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  gap: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  padding: 0;
+  /* !important: the CSS minifier drops an identity `translate` declaration
+     (none, or 0 0) as redundant, which would let Tailwind's
+     -translate-x/y-1/2 utilities shift the popup by half its size and center
+     the dialog on the viewport's top-left corner. */
+  translate: 0 0 !important;
+  transform: none;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: none;
+  outline: none;
+}
+[data-slot="dialog-overlay"]:has(+ .screenPanelDialog) {
+  background: color-mix(in srgb, var(--background) 68%, transparent);
+  backdrop-filter: blur(10px);
+}
+.screenPanelDialogFrame {
+  position: relative;
+  z-index: 1;
+  width: var(--screen-dialog-width);
+  height: var(--screen-dialog-height);
+  overflow: hidden;
+  pointer-events: auto;
+  transform-origin: center;
+  border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent);
+  border-radius: calc(var(--radius) * 1.5);
+  background: #101014;
+  box-shadow: 0 24px 80px
+    color-mix(in srgb, var(--foreground) 24%, transparent);
+}
+.screenPanelMirror {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.screenPanelClose {
+  position: fixed;
+  z-index: 70;
+  top: max(
+    12px,
+    calc((100dvh - var(--screen-dialog-height)) / 2 + 12px)
+  );
+  right: max(
+    12px,
+    calc((100vw - var(--screen-dialog-width)) / 2 + 12px)
+  );
+  pointer-events: auto;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--background) 88%, transparent);
+  color: var(--foreground);
+  box-shadow: 0 2px 10px #0003;
+  backdrop-filter: blur(8px);
+}
+.screenPanelClose:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.screenPanelDialog[data-pen-mode="true"] {
+  position: absolute;
+  z-index: auto;
+}
+[data-slot="dialog-overlay"]:has(
+    + .screenPanelDialog[data-pen-mode="true"]
+  ) {
+  pointer-events: none;
+}
+.screenPanelDialog[data-pen-mode="true"] .screenPanelDialogFrame {
+  z-index: 50;
+  pointer-events: none;
+}
+body:has(.screenPanelDialog[data-pen-mode="true"])
+  .world
+  > canvas[aria-hidden="true"] {
+  z-index: 60 !important;
+}
+/* Chat bubbles stay above a shared screen so chat remains usable. */
+.anchor .bubble {
+  z-index: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .screenPanel {
+    animation: screen-panel-enter 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: filter 120ms linear;
+  }
+  .screenPanel canvas {
+    transition: opacity 160ms ease;
+  }
+  .screenPanelMirror {
+    transition: filter 120ms linear;
+  }
+  @keyframes screen-panel-enter {
+    from {
+      opacity: 0;
+      scale: 0.22;
+      translate: -50% 10px;
+    }
+    to {
+      opacity: 1;
+      scale: 1;
+      translate: -50% 0;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .screenPanel,
+  .anchor.clustered .screenPanel,
+  .anchor:has(.bubble) .screenPanel,
+  .screenPanel canvas,
+  .screenPanelMirror,
+  .screenPanelDialog,
+  .screenPanelDialogFrame,
+  .screenPanelClose,
+  [data-slot="dialog-overlay"]:has(+ .screenPanelDialog) {
+    animation: none;
     transition: none;
   }
 }
