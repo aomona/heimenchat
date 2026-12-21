@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.output/
+.tanstack/
+.env*
+.DS_Store
+.wrangler/
+.dev.vars*
