@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { register } from "./passkey";
+import { register, authenticator } from "./passkey";
 test("passkey creation, logout, replay prevention and discoverable sign-in", async ({
   page,
   request,
@@ -80,4 +80,56 @@ test("WASD moves only outside chat and zoom keeps avatar size", async ({
   const after = await coord();
   await page.getByRole("textbox").pressSequentially("dddd", { delay: 60 });
   expect(await coord()).toBeCloseTo(after, 0);
+});
+test("profile persists and one account has one live socket across reloads", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await register(page);
+  await page.getByLabel("アイコン設定").click();
+  await page.getByLabel("緑", { exact: true }).click();
+  await page.getByText("保存して広場へ").click();
+  await expect(page.getByText("1 人")).toBeVisible();
+  const profile = await (await page.request.get("/api/auth/session")).json();
+  expect(profile.icon).toBeTruthy();
+  expect(
+    (await page.request.get("/api/auth/icon/" + profile.icon)).headers()[
+      "content-type"
+    ],
+  ).toBe("image/jpeg");
+  for (let i = 0; i < 3; i++) {
+    await page.reload();
+    await expect(page.getByText("1 人")).toBeVisible();
+  }
+  const other = await page.context().newPage();
+  await other.goto("/");
+  await expect(other.getByText("1 人")).toBeVisible();
+  await expect(page.getByText("別の接続で入室しました").first()).toBeVisible();
+  await other.close();
+  await page.reload();
+  await expect(page.getByText("1 人")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+test("a new login on another device evicts the old socket, not the account", async ({
+  page,
+  browser,
+}) => {
+  const original = await register(page);
+  const { credentials } = await original.cdp.send("WebAuthn.getCredentials", {
+    authenticatorId: original.authenticatorId,
+  });
+  const other = await browser.newPage();
+  const next = await authenticator(other);
+  await next.cdp.send("WebAuthn.addCredential", {
+    authenticatorId: next.authenticatorId,
+    credential: credentials[0],
+  });
+  await other.goto("/");
+  await other.getByText("Log in with passkey").click();
+  await expect(other.getByText("1 人")).toBeVisible();
+  await expect(page.getByText("別の接続で入室しました").first()).toBeVisible();
+  await page.close();
+  await expect(other.getByText("1 人")).toBeVisible();
+  await other.close();
 });

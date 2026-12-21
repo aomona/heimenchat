@@ -6,9 +6,11 @@ PixiJS と pixi-viewport を使用します。背景ドラッグや2本指スク
 
 ## アカウント
 
-初回は「アカウントを作成」で表示名とパスキーを登録します。次回は「Log in with passkey」でログインできます。セッションは7日間です。現在は1アカウントにつきパスキー1つで、紛失時の再発行はありません。ローカルと本番では別々に登録してください。
+初回は「アカウントを作成」で表示名とパスキーを登録します。次回は「Log in with passkey」でログインできます。セッションは7日間です。1アカウントにつき同時に1接続までです。別タブや別端末で入室すると、以前の接続と通話は終了します。現在は1アカウントにつきパスキー1つで、紛失時の再発行はありません。ローカルと本番では別々に登録してください。
 
 認証情報の公開鍵とセッションのハッシュは広場 01 の Durable Object の SQLite に保存します。本番ホストを変更する場合は src/server.ts の許可ホストとパスキーの RP ID を確認してください。別ドメインへ登録済みパスキーは移行できません。
+
+初回登録後、またはヘッダーのアイコン設定から、イニシャルの色や画像を選べます。5 MB 以下の PNG・JPEG・WebP は中央を正方形に切り抜き、128 × 128 の JPEG として非公開 R2 に保存します。画像はログイン中のユーザーに表示されます。
 
 ## ローカル開発
 
@@ -35,7 +37,7 @@ localhost または HTTPS で、双方が「音声に参加」を押してマイ
 
 TanStack Start の SSR と WebSocket 受付を src/server.ts に統合しています。広場ごとの Durable Object が変更のあった参加者を約66ms単位でまとめて送信します。[WebSocket attachment](https://developers.cloudflare.com/durable-objects/best-practices/websockets/) に接続単位の状態を保持し、休止復帰時に復元します。永続ストレージへの座標書き込みはありません。
 
-[SFU API](https://developers.cloudflare.com/realtime/sfu/api/) のシグナリングのみサーバーで扱います。ブラウザは1本の PeerConnection を使い、購読差分を直列処理します。音声データはブラウザと SFU 間で流れます。回線障害・トラック失効時は再参加してください。自動復旧、通報・強固な濫用対策、プロフィール画像は未実装です。一般公開前にアクセス制御と利用量制限を追加してください。
+[SFU API](https://developers.cloudflare.com/realtime/sfu/api/) のシグナリングのみサーバーで扱います。ブラウザは1本の PeerConnection を使い、購読差分を直列処理します。音声データはブラウザと SFU 間で流れます。回線障害・トラック失効時は再参加してください。自動復旧、通報・強固な濫用対策は未実装です。一般公開前にアクセス制御と利用量制限を追加してください。
 
 ## 検証
 
@@ -54,6 +56,8 @@ E2E はローカル Worker の2人同期と、模擬 SFU・仮想マイクによ
 
 ```sh
 pnpm exec wrangler login
+# 初回のみ
+pnpm exec wrangler r2 bucket create heimenchat-avatars
 pnpm run deploy
 pnpm exec wrangler secret put SFU_APP_ID
 pnpm exec wrangler secret put SFU_APP_SECRET

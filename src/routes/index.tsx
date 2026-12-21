@@ -25,6 +25,7 @@ import {
   PhoneOff,
   Settings,
   LogOut,
+  UserRound,
   MessageCircle,
 } from "lucide-react";
 import { Voice } from "../voice";
@@ -65,6 +66,7 @@ function Home() {
   const target = useRef<{ x: number; y: number } | null>(null);
   const { x, y, z, w, h } = view ?? { x: 0, y: 0, z: 1, w: 800, h: 480 };
   const host = useRef<HTMLDivElement>(null);
+  const disconnect = useRef<() => void>(() => {});
   const socket = useRef<WebSocket | null>(null),
     voice = useRef<Voice | null>(null);
   const [status, setStatus] = useState("接続中"),
@@ -181,8 +183,29 @@ function Home() {
     });
     const ws = new WebSocket(location.origin.replace(/^http/, "ws") + "/ws");
     socket.current = ws;
+    function leave() {
+      if (socket.current !== ws) return;
+      stop();
+      send({ type: "leave" });
+      ws.close(1000, "Leaving");
+      socket.current = null;
+    }
+    disconnect.current = leave;
+    function restore(e: PageTransitionEvent) {
+      if (e.persisted) location.reload();
+    }
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("pageshow", restore);
+    let replaced = false;
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
+      if (m.replaced) {
+        replaced = true;
+        leave();
+        useRoom.setState(empty);
+        setStatus("別の接続で入室しました");
+        return;
+      }
       if ("reply" in m) {
         voice.current?.pending?.(m.reply);
         return;
@@ -210,7 +233,11 @@ function Home() {
       if (event.code === 4001) location.replace("/login");
       stop();
       useRoom.setState(empty);
-      setStatus("切断されました。再読み込みしてください");
+      setStatus(
+        replaced || event.code === 4002
+          ? "別の接続で入室しました"
+          : "切断されました。再読み込みしてください",
+      );
     };
     const timer = setInterval(() => {
       if (target.current) {
@@ -226,8 +253,9 @@ function Home() {
       expiry.current.forEach(clearTimeout);
       clearInterval(timer);
       ws.onclose = ws.onmessage = null;
-      stop();
-      ws.close();
+      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("pageshow", restore);
+      leave();
       useRoom.setState(empty);
     };
   }, []);
@@ -257,6 +285,15 @@ function Home() {
           onClick={() => setPanel(!panel)}
         >
           <Settings size={20} />
+        </Button>
+        <Button
+          size="icon"
+          variant="ghost"
+          title="アイコン設定"
+          aria-label="アイコン設定"
+          onClick={() => location.assign("/onboarding")}
+        >
+          <UserRound />
         </Button>
         <Button
           size="icon"
@@ -454,7 +491,7 @@ function Home() {
           size="icon"
           title="広場から退出"
           aria-label="広場から退出"
-          onClick={() => socket.current?.close()}
+          onClick={() => disconnect.current()}
         >
           <PhoneOff />
         </Button>

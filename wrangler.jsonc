@@ -2,6 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "heimenchat",
   "main": "src/server.ts",
+  "r2_buckets": [{ "binding": "AVATARS", "bucket_name": "heimenchat-avatars" }],
   "durable_objects": {
     "bindings": [{ "name": "SPACES", "class_name": "Space" }],
   },

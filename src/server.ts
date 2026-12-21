@@ -3,6 +3,7 @@ import start from "@tanstack/react-start/server-entry";
 import type * as CF from "@cloudflare/workers-types";
 import { clamp, sound, type Person } from "./model";
 type Env = {
+  AVATARS: CF.R2Bucket;
   SPACES: CF.DurableObjectNamespace;
   SFU_APP_ID?: string;
   SFU_APP_SECRET?: string;
@@ -10,6 +11,7 @@ type Env = {
 type Socket = CF.WebSocket;
 type Guest = Person & {
   authId: string;
+  accountId: string;
   expires: number;
   session?: string;
   near: string[];
@@ -35,7 +37,7 @@ export default {
         return new Response(null, { status: 403 });
       return space().fetch(req as unknown as CF.Request);
     }
-    if (url.pathname === "/") {
+    if (url.pathname === "/" || url.pathname === "/onboarding") {
       const check = await space().fetch(
         new URL("/api/auth/session", url).href,
         { headers: { cookie: req.headers.get("cookie") ?? "" } },
@@ -49,8 +51,8 @@ export default {
     return start.fetch(req);
   },
 };
-function person({ id, name, x, y, hear, speak, live }: Guest): Person {
-  return { id, name, x, y, hear, speak, live };
+function person({ id, name, icon, x, y, hear, speak, live }: Guest): Person {
+  return { id, name, icon, x, y, hear, speak, live };
 }
 function send(ws: Socket, data: unknown) {
   if (ws.readyState === 1) ws.send(JSON.stringify(data));
@@ -65,11 +67,25 @@ export class Space {
     private env: Env,
   ) {
     this.accounts = new Accounts(ctx.storage.sql);
+    const restored = new Set<string>();
     for (const ws of ctx.getWebSockets()) {
       const g = ws.deserializeAttachment() as Guest;
-      if (g.authId && g.expires > Date.now()) this.users.set(ws, g);
-      else ws.close(4001, "Sign in required");
+      if (
+        g?.accountId &&
+        g.authId &&
+        g.expires > Date.now() &&
+        ws.readyState === 1 &&
+        !restored.has(g.accountId)
+      ) {
+        this.users.set(ws, g);
+        restored.add(g.accountId);
+      } else if (ws.readyState === 1) ws.close(4002, "Replaced");
     }
+  }
+  private async scheduleExpiry(expires: number) {
+    const next = await this.ctx.storage.getAlarm();
+    if (next === null || next > expires)
+      await this.ctx.storage.setAlarm(expires);
   }
   async alarm() {
     let next = Infinity;
@@ -82,7 +98,10 @@ export class Space {
     if (Number.isFinite(next)) await this.ctx.storage.setAlarm(next);
   }
   async fetch(req: Request) {
-    if (new URL(req.url).pathname !== "/ws")
+    const path = new URL(req.url).pathname;
+    if (path.startsWith("/api/auth/icon"))
+      return this.accounts.icon(req, this.env.AVATARS);
+    if (path !== "/ws")
       return this.accounts.handle(req, (id) => {
         for (const [ws, g] of this.users)
           if (g.authId === id) {
@@ -92,6 +111,13 @@ export class Space {
       });
     const user = await this.accounts.session(req);
     if (!user) return new Response(null, { status: 401 });
+    // One active connection per unique account, even if the old close arrives late.
+    for (const [old, guest] of this.users) {
+      if (guest.accountId === user.account || old.readyState !== 1) {
+        send(old, { replaced: true });
+        this.webSocketClose(old, 4002, "Replaced");
+      }
+    }
     if (this.users.size >= 20) return new Response("Full", { status: 503 });
     const [client, ws] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(ws);
@@ -112,7 +138,9 @@ export class Space {
     const g: Guest = {
       id,
       name: user.name,
+      icon: user.icon ?? undefined,
       authId: user.id,
+      accountId: user.account,
       expires: user.expires,
       ...spawn,
       hear: 180,
@@ -124,9 +152,7 @@ export class Space {
       join: 0,
     };
     this.users.set(ws, g);
-    const alarm = await this.ctx.storage.getAlarm();
-    if (alarm === null || alarm > g.expires)
-      await this.ctx.storage.setAlarm(g.expires);
+    this.ctx.waitUntil(this.scheduleExpiry(g.expires));
     ws.serializeAttachment(g);
     send(ws, {
       id,
@@ -168,11 +194,17 @@ export class Space {
   webSocketClose(ws: Socket, code: number, reason: string) {
     const g = this.users.get(ws);
     if (!g) return;
+    g.cancelled = true;
+    g.live = false;
+    this.busy.delete(ws);
     this.users.delete(ws);
     this.dirty.delete(g);
     this.all({ left: g.id });
     this.update();
-    if (ws.readyState === 2) ws.close(1000, "");
+    if (ws.readyState === 1) {
+      ws.serializeAttachment(null);
+      ws.close(code === 4002 ? 4002 : 1000, reason);
+    } else if (ws.readyState === 2) ws.close(1000, "");
   }
   webSocketError(ws: Socket) {
     this.webSocketClose(ws, 1011, "error");
@@ -187,6 +219,10 @@ export class Space {
     }
     try {
       const m = JSON.parse(raw);
+      if (m.type === "leave") {
+        this.webSocketClose(ws, 1000, "");
+        return;
+      }
       if (m.type === "move" && now - g.move >= 40) {
         const x = clamp(m.x, Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER),
           y = clamp(m.y, Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER);
@@ -294,7 +330,7 @@ export class Space {
           this.busy.delete(ws);
         }
       }
-      ws.serializeAttachment(g);
+      if (this.users.has(ws)) ws.serializeAttachment(g);
     } catch {
       send(ws, { reply: null });
     }

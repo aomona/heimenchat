@@ -1,6 +1,13 @@
 import { createCamera, type CameraView } from "./camera";
 import { Motion, type Point } from "./motion";
-import { Application, Graphics, Container, Text } from "pixi.js";
+import {
+  Application,
+  Graphics,
+  Container,
+  Text,
+  Sprite,
+  Texture,
+} from "pixi.js";
 import type { Person } from "./model";
 
 function avatar(p: Person, self: boolean) {
@@ -26,6 +33,25 @@ function avatar(p: Person, self: boolean) {
     g.poly([-11, -4, -6, -9, 0, -3, -5, -5, -7, -4, -8, -6]).fill(0xffebdb);
     g.arc(0, 0, 20, 0.3, Math.PI - 0.3).fill(0x192e46);
     g.circle(0, 0, 20).stroke({ color: 0xffffff, alpha: 0.3, width: 0.6 });
+  }
+  if (p.icon) {
+    const img = new Image();
+    img.onload = () => {
+      if (n.destroyed) return;
+      const sprite = n.addChild(new Sprite(Texture.from(img)));
+      sprite.anchor.set(0.5);
+      sprite.width = sprite.height = 40;
+      const mask = n.addChild(new Graphics().circle(0, 0, 20).fill(0xffffff));
+      sprite.mask = mask;
+      if (self)
+        n.addChild(
+          new Graphics()
+            .circle(0, 0, 21)
+            .stroke({ width: 1.5, color: 0x92b4ff }),
+        );
+      sprite.on("destroyed", () => sprite.texture.destroy(true));
+    };
+    img.src = "/api/auth/icon/" + p.icon;
   }
   const name = n.addChild(
     new Text({

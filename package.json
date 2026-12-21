@@ -20,6 +20,7 @@
     "@tanstack/react-start": "^1.170.1",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
+    "jpeg-js": "^0.4.4",
     "lucide-react": "^1.94.0",
     "pixi-viewport": "^7.1.0",
     "pixi.js": "^8.24.0",

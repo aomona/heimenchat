@@ -1,3 +1,5 @@
+import type { R2Bucket } from "@cloudflare/workers-types";
+import { decode } from "jpeg-js";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import {
   generateAuthenticationOptions,
@@ -59,15 +61,80 @@ export class Accounts {
     sql.exec(
       "CREATE INDEX IF NOT EXISTS challenge_expiry ON challenges(expires)",
     );
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS icons(account TEXT PRIMARY KEY,icon TEXT UNIQUE)",
+    );
     sql.exec("CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires)");
+  }
+  async icon(req: Request, bucket: R2Bucket) {
+    const session = await this.session(req);
+    if (!session) return fail("ログインしてください", 401);
+    const url = new URL(req.url);
+    if (req.method === "GET") {
+      const id = url.pathname.split("/").pop()!;
+      if (!/^[a-f0-9-]{36}$/.test(id)) return fail("Not found", 404);
+      const file = await bucket.get(id);
+      if (!file) return fail("Not found", 404);
+      return new Response(file.body as unknown as ReadableStream, {
+        headers: {
+          "Content-Type": "image/jpeg",
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "private, max-age=3600",
+        },
+      });
+    }
+    if (req.method !== "POST" || req.headers.get("Origin") !== url.origin)
+      return fail("Forbidden", 403);
+    const size = Number(req.headers.get("Content-Length"));
+    if (
+      !size ||
+      size > 65536 ||
+      req.headers.get("Content-Type") !== "image/jpeg"
+    )
+      return fail("画像形式またはサイズが不正です");
+    const bytes = await req.arrayBuffer();
+    try {
+      const image = decode(bytes, {
+        useTArray: true,
+        tolerantDecoding: false,
+        maxResolutionInMP: 0.025,
+        maxMemoryUsageInMB: 4,
+      });
+      if (image.width !== 128 || image.height !== 128) throw Error();
+    } catch {
+      return fail("画像を確認できませんでした");
+    }
+    const id = crypto.randomUUID();
+    await bucket.put(id, bytes, {
+      httpMetadata: { contentType: "image/jpeg" },
+    });
+    const old = this.sql
+      .exec<{ icon: string }>(
+        "SELECT icon FROM icons WHERE account=?",
+        session.account,
+      )
+      .toArray()[0];
+    this.sql.exec(
+      "INSERT OR REPLACE INTO icons VALUES (?,?)",
+      session.account,
+      id,
+    );
+    if (old) await bucket.delete(old.icon);
+    return Response.json({ icon: id });
   }
   async session(req: Request) {
     const raw = cookie(req, key(new URL(req.url), "session"));
     if (!raw) return;
     const id = await hash(raw);
     return this.sql
-      .exec<{ id: string; name: string; expires: number }>(
-        "SELECT s.id,a.name,s.expires FROM sessions s JOIN accounts a ON a.id=s.account WHERE s.id=? AND s.expires>?",
+      .exec<{
+        id: string;
+        name: string;
+        expires: number;
+        account: string;
+        icon: string | null;
+      }>(
+        "SELECT s.id,a.name,s.expires,s.account,i.icon FROM sessions s JOIN accounts a ON a.id=s.account LEFT JOIN icons i ON i.account=a.id WHERE s.id=? AND s.expires>?",
         id,
         Date.now(),
       )
@@ -79,7 +146,7 @@ export class Accounts {
     if (action === "session" && req.method === "GET") {
       const session = await this.session(req);
       return Response.json(
-        { name: session?.name ?? null },
+        { name: session?.name ?? null, icon: session?.icon },
         {
           status: session ? 200 : 401,
           headers: { "Cache-Control": "no-store" },

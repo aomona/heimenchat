@@ -1,6 +1,7 @@
 export type Person = {
   id: string;
   name: string;
+  icon?: string;
   x: number;
   y: number;
   speak: number;
