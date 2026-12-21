@@ -91,7 +91,7 @@ export async function board(
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const nodes = new Map<
     string,
-    { sprite: Container; motion: Motion; presence: number }
+    { sprite: Container; motion: Motion; presence: number; icon?: string }
   >();
   app.ticker.add(({ deltaMS }) => {
     const { x, y, z } = camera.frame(deltaMS);
@@ -110,11 +110,17 @@ export async function board(
     for (const p of Object.values(people)) {
       const self = p.id === id;
       let n = nodes.get(p.id);
+      if (n && n.icon !== p.icon) {
+        n.sprite.destroy({ children: true });
+        n.sprite = camera.vp.addChild(avatar(p, self));
+        n.icon = p.icon;
+      }
       if (!n) {
         n = {
           sprite: camera.vp.addChild(avatar(p, self)),
           motion: new Motion(p),
           presence: 0,
+          icon: p.icon,
         };
         nodes.set(p.id, n);
       }

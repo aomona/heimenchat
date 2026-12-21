@@ -66,7 +66,11 @@ export class Accounts {
     );
     sql.exec("CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires)");
   }
-  async icon(req: Request, bucket: R2Bucket) {
+  async icon(
+    req: Request,
+    bucket: R2Bucket,
+    changed: (account: string, id: string) => void,
+  ) {
     const session = await this.session(req);
     if (!session) return fail("ログインしてください", 401);
     const url = new URL(req.url);
@@ -119,6 +123,7 @@ export class Accounts {
       session.account,
       id,
     );
+    changed(session.account, id);
     if (old) await bucket.delete(old.icon);
     return Response.json({ icon: id });
   }

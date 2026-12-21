@@ -1,3 +1,4 @@
+import { SettingsModal } from "../settings";
 import type { CameraView } from "../camera";
 import { Minimap } from "../minimap";
 import {
@@ -24,8 +25,6 @@ import {
   X,
   PhoneOff,
   Settings,
-  LogOut,
-  UserRound,
   MessageCircle,
 } from "lucide-react";
 import { Voice } from "../voice";
@@ -106,6 +105,13 @@ function Home() {
       if (!v || voice.current === v) stop("音声を再試行");
     }
   }
+  const [settings, setSettings] = useState<"first" | "edit" | null>(null);
+  useEffect(() => {
+    if (sessionStorage.getItem("onboarding")) {
+      sessionStorage.removeItem("onboarding");
+      setSettings("first");
+    }
+  }, []);
   const [panel, setPanel] = useState(false),
     [active, setActive] = useState(""),
     [editing, setEditing] = useState(false),
@@ -142,6 +148,7 @@ function Home() {
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (settings) return;
       if (
         e.key === "/" &&
         !e.metaKey &&
@@ -158,7 +165,7 @@ function Home() {
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [editing, id, view, me]);
+  }, [editing, id, view, me, settings]);
   useEffect(() => {
     let disposed = false,
       destroy: (() => void) | undefined;
@@ -259,8 +266,46 @@ function Home() {
       useRoom.setState(empty);
     };
   }, []);
+  const controls = (["speak", "hear"] as const).map((k) => (
+    <div key={k} className="grid gap-3" data-kind={k}>
+      <div className="flex items-center gap-2 text-sm font-medium" id={k}>
+        {k === "speak" ? <Mic size={16} /> : <Headphones size={16} />}
+        {k === "speak" ? "自分の声が届く距離" : "相手の声が聞こえる距離"}
+        <span className="ml-auto tabular-nums">{ranges[k] / 20} m</span>
+      </div>
+      <Slider
+        aria-labelledby={k}
+        min={40}
+        max={360}
+        step={10}
+        value={[ranges[k]]}
+        onValueChange={(value) => {
+          const next = {
+            ...ranges,
+            [k]: Array.isArray(value) ? value[0] : value,
+          };
+          setRanges(next);
+          send({ type: "range", ...next });
+          setActive(k);
+          clearTimeout(fade.current);
+          fade.current = window.setTimeout(() => setActive(""), 340);
+        }}
+      />
+      <small className="flex justify-between text-xs text-muted-foreground">
+        2 m <span>18 m</span>
+      </small>
+    </div>
+  ));
   return (
     <main className="relative grid h-dvh place-items-center overflow-hidden">
+      {settings && me && (
+        <SettingsModal
+          first={settings === "first"}
+          me={me}
+          audio={controls}
+          onClose={() => setSettings(null)}
+        />
+      )}
       <header className="absolute inset-x-4 top-4 z-10 flex items-center gap-2 sm:gap-4 text-sm">
         <AudioLines size={29} />
         <strong className="text-lg">heimenchat</strong>
@@ -281,35 +326,13 @@ function Home() {
           variant="outline"
           size="icon"
           aria-label="設定"
-          aria-expanded={panel}
-          onClick={() => setPanel(!panel)}
-        >
-          <Settings size={20} />
-        </Button>
-        <Button
-          size="icon"
-          variant="ghost"
-          title="アイコン設定"
-          aria-label="アイコン設定"
-          onClick={() => location.assign("/onboarding")}
-        >
-          <UserRound />
-        </Button>
-        <Button
-          size="icon"
-          variant="ghost"
-          title="ログアウト"
-          aria-label="ログアウト"
-          onClick={async () => {
-            const r = await fetch("/api/auth/logout", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: "{}",
-            });
-            if (r.ok) location.replace("/login");
+          aria-haspopup="dialog"
+          onClick={() => {
+            setPanel(false);
+            setSettings("edit");
           }}
         >
-          <LogOut />
+          <Settings size={20} />
         </Button>
       </header>
       <div className="world">
@@ -415,41 +438,7 @@ function Home() {
           </CardAction>
         </CardHeader>
         <CardContent className="grid gap-6">
-          {(["speak", "hear"] as const).map((k) => (
-            <div key={k} className="grid gap-3" data-kind={k}>
-              <div
-                className="flex items-center gap-2 text-sm font-medium"
-                id={k}
-              >
-                {k === "speak" ? <Mic size={16} /> : <Headphones size={16} />}
-                {k === "speak"
-                  ? "自分の声が届く距離"
-                  : "相手の声が聞こえる距離"}
-                <span className="ml-auto tabular-nums">{ranges[k] / 20} m</span>
-              </div>
-              <Slider
-                aria-labelledby={k}
-                min={40}
-                max={360}
-                step={10}
-                value={[ranges[k]]}
-                onValueChange={(value) => {
-                  const next = {
-                    ...ranges,
-                    [k]: Array.isArray(value) ? value[0] : value,
-                  };
-                  setRanges(next);
-                  send({ type: "range", ...next });
-                  setActive(k);
-                  clearTimeout(fade.current);
-                  fade.current = window.setTimeout(() => setActive(""), 340);
-                }}
-              />
-              <small className="flex justify-between text-xs text-muted-foreground">
-                2 m <span>18 m</span>
-              </small>
-            </div>
-          ))}
+          {!settings && controls}
         </CardContent>
       </Card>
       <footer className="absolute bottom-6 flex items-center gap-1 rounded-xl border bg-card p-1 shadow-sm">

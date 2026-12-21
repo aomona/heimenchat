@@ -21,6 +21,7 @@ test("passkey creation, logout, replay prevention and discoverable sign-in", asy
     data: responseBody,
   });
   expect(replay.status()).toBe(401);
+  await page.getByRole("button", { name: "設定", exact: true }).click();
   await page.getByLabel("ログアウト").click();
   await expect(page.getByText("Log in with passkey")).toBeVisible();
   expect((await page.request.get("/api/auth/session")).status()).toBe(401);
@@ -87,9 +88,34 @@ test("profile persists and one account has one live socket across reloads", asyn
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await register(page);
-  await page.getByLabel("アイコン設定").click();
-  await page.getByLabel("緑", { exact: true }).click();
-  await page.getByText("保存して広場へ").click();
+  const sockets: string[] = [];
+  page.on("websocket", (ws) => sockets.push(ws.url()));
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 810 });
+    const modal = page.getByRole("dialog");
+    await modal.evaluate(async (el) => {
+      await Promise.all(el.getAnimations().map((a) => a.finished));
+    });
+    const bounds = await modal.boundingBox();
+    const candidates = await modal
+      .locator('button[aria-label="beam"],button[aria-label="abstract"]')
+      .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().top));
+    expect(candidates[0]).toEqual(candidates[1]);
+    await modal.getByRole("button", { name: "音声", exact: true }).click();
+    expect(await modal.boundingBox()).toEqual(bounds);
+    await modal
+      .getByRole("button", { name: "プロフィール", exact: true })
+      .click();
+    await expect
+      .poll(() => modal.evaluate((el) => el.scrollWidth <= el.clientWidth))
+      .toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByLabel("marble", { exact: true }).click();
+  await page.getByText("変更を保存").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(sockets).toEqual([]);
   await expect(page.getByText("1 人")).toBeVisible();
   const profile = await (await page.request.get("/api/auth/session")).json();
   expect(profile.icon).toBeTruthy();

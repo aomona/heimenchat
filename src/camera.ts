@@ -186,7 +186,9 @@ export function createCamera(
         return;
       if (
         e.target instanceof Element &&
-        e.target.closest("input,textarea,select,[contenteditable]")
+        e.target.closest(
+          "input,textarea,select,[contenteditable],[role=dialog]",
+        )
       )
         return;
       if (!keys.size) {
@@ -213,7 +215,9 @@ export function createCamera(
     (e) => {
       if (
         e.target instanceof Element &&
-        e.target.closest("input,textarea,select,[contenteditable]")
+        e.target.closest(
+          "input,textarea,select,[contenteditable],[role=dialog]",
+        )
       )
         release();
     },

@@ -57,7 +57,8 @@ export function Access({ register = false }: { register?: boolean }) {
                     ? await startRegistration({ optionsJSON })
                     : await startAuthentication({ optionsJSON });
                   await post("verify", response);
-                  location.replace(register ? "/onboarding" : "/");
+                  if (register) sessionStorage.setItem("onboarding", "1");
+                  location.replace("/");
                 } catch (err) {
                   setError(
                     err instanceof Error && /[ぁ-龠]/.test(err.message)

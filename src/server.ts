@@ -100,7 +100,14 @@ export class Space {
   async fetch(req: Request) {
     const path = new URL(req.url).pathname;
     if (path.startsWith("/api/auth/icon"))
-      return this.accounts.icon(req, this.env.AVATARS);
+      return this.accounts.icon(req, this.env.AVATARS, (account, id) => {
+        for (const [ws, g] of this.users)
+          if (g.accountId === account) {
+            g.icon = id;
+            ws.serializeAttachment(g);
+            this.update(g);
+          }
+      });
     if (path !== "/ws")
       return this.accounts.handle(req, (id) => {
         for (const [ws, g] of this.users)
