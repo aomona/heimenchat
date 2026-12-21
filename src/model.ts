@@ -7,6 +7,7 @@ export type Person = {
   speak: number;
   hear: number;
   live: boolean;
+  screen?: string;
 };
 export function sound(listener: Person, source: Person, active = false) {
   const dx = source.x - listener.x,

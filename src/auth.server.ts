@@ -119,7 +119,7 @@ export class Accounts {
       )
       .toArray()[0];
     this.sql.exec(
-      "INSERT OR REPLACE INTO icons VALUES (?,?)",
+      "INSERT OR REPLACE INTO icons (account, icon) VALUES (?,?)",
       session.account,
       id,
     );
