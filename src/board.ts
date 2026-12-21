@@ -1,5 +1,41 @@
-import { Application, Graphics, Text, Container } from "pixi.js";
+import { Application, Graphics, Container, Text } from "pixi.js";
 import type { Person } from "./model";
+
+function avatar(p: Person, self: boolean) {
+  const n = new Container();
+  const g = n.addChild(new Graphics());
+  g.circle(0, 1, 22).fill({ color: 0x000000, alpha: 0.24 });
+  if (self) {
+    g.circle(0, 0, 20).fill(0x174ffa).stroke({ color: 0xd3deff, width: 1 });
+    g.poly(
+      [
+        -14, 4, -10, 4, -10, -5, -3, -5, -3, 4, 4, 4, 4, -5, 11, -5, 11, 4, 14,
+        4,
+      ],
+      false,
+    ).stroke({ width: 1.4, color: 0xffffff });
+  } else {
+    const warm = parseInt(p.id[0], 16) % 2;
+    g.circle(0, 0, 20).fill(warm ? 0xf0ac95 : 0x79bced);
+    g.circle(6, -6, 5).fill(0xffefd2);
+    g.poly([-19, 4, -6, -9, 4, 1, 10, -3, 19, 5, 0, 19]).fill(
+      warm ? 0x88577a : 0x365881,
+    );
+    g.poly([-11, -4, -6, -9, 0, -3, -5, -5, -7, -4, -8, -6]).fill(0xffebdb);
+    g.arc(0, 0, 20, 0.3, Math.PI - 0.3).fill(0x192e46);
+    g.circle(0, 0, 20).stroke({ color: 0xffffff, alpha: 0.3, width: 0.6 });
+  }
+  const name = n.addChild(
+    new Text({
+      text: self ? "あなた" : p.name,
+      style: { fontSize: 11, fontWeight: "600", fill: 0xf6f6fa },
+      resolution: 3,
+    }),
+  );
+  name.anchor.set(0.5, 0);
+  name.y = 25;
+  return n;
+}
 export async function board(
   host: HTMLElement,
   state: () => { people: Record<string, Person>; id: string },
@@ -14,9 +50,7 @@ export async function board(
     autoDensity: true,
   });
   host.appendChild(app.canvas);
-  const rings = app.stage.addChild(new Graphics());
   const nodes = new Map<string, Container>();
-  let last = "";
   app.ticker.add(({ deltaMS }) => {
     const { people, id } = state();
     for (const [key, n] of nodes)
@@ -28,40 +62,13 @@ export async function board(
       const self = p.id === id;
       let n = nodes.get(p.id);
       if (!n) {
-        n = app.stage.addChild(new Container());
+        n = app.stage.addChild(avatar(p, self));
         nodes.set(p.id, n);
         n.position.set(p.x, p.y);
-        const c = self ? 0x126d57 : 0x6254bb;
-        const g = n.addChild(new Graphics());
-        g.circle(0, 0, 17).fill(c).stroke({ color: 0xffffff, width: 3 });
-        for (const x of [-5, 5]) g.circle(x, -1, 2).fill(0xffffff);
-        const t = n.addChild(
-          new Text({
-            text: self ? "あなた" : p.name,
-            style: { fontSize: 13, fontWeight: "bold", fill: c },
-          }),
-        );
-        t.anchor.set(0.5, 0);
-        t.y = 21;
       }
-      const k = 1 - Math.exp(-deltaMS / 65);
+      const k = 1 - Math.exp(-deltaMS / 55);
       n.x += (p.x - n.x) * k;
       n.y += (p.y - n.y) * k;
-      if (self) {
-        rings.position.copyFrom(n.position);
-        const tag = p.hear + "-" + p.speak;
-        if (last !== tag) {
-          last = tag;
-          rings
-            .clear()
-            .circle(0, 0, p.hear)
-            .fill({ color: 0x7760df, alpha: 0.055 })
-            .stroke({ color: 0x9484df, width: 2 })
-            .circle(0, 0, p.speak)
-            .fill({ color: 0x29ab79, alpha: 0.075 })
-            .stroke({ color: 0x29ab79, width: 2 });
-        }
-      }
     }
   });
   return () => app.destroy(true, { children: true });

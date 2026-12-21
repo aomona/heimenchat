@@ -52,11 +52,23 @@ export class Space {
     const [client, ws] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(ws);
     const id = crypto.randomUUID();
+    const slots = Array.from({ length: 35 }, (_, i) => ({
+      x: 100 + (i % 7) * 100,
+      y: 80 + Math.floor(i / 7) * 80,
+    }));
+    const free = slots.filter((pos) =>
+      Array.from(this.users.values()).every(
+        (p) => Math.hypot(p.x - pos.x, p.y - pos.y) >= 80,
+      ),
+    );
+    const spawn =
+      free.find((p) => p.x === 400 && p.y === 240) ??
+      free[Math.floor(Math.random() * free.length)] ??
+      slots[17];
     const g: Guest = {
       id,
       name: "ゲスト " + id.slice(0, 4),
-      x: 300 + Math.random() * 200,
-      y: 240,
+      ...spawn,
       hear: 180,
       speak: 140,
       live: false,
@@ -132,14 +144,15 @@ export class Space {
           hear = clamp(m.hear, 360, 40);
         Object.assign(g, { speak, hear });
         this.update(g);
-      } else if (
-        m.type === "chat" &&
-        typeof m.text === "string" &&
-        m.text.trim() &&
-        now - g.chat > 400
-      ) {
+      } else if (m.type === "chat" && typeof m.text === "string") {
+        if (m.draft && m.text && now - g.chat < 45) return;
         g.chat = now;
-        this.all({ line: g.name + "　" + m.text.trim().slice(0, 200) });
+        this.all({
+          bubble: g.id,
+          text: m.text.slice(0, 160),
+          draft: m.draft === true,
+        });
+        return;
       } else if (m.type === "off") {
         g.cancelled = true;
         g.live = false;

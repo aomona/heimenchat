@@ -1,7 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import { Mic, MicOff, Send, Users, Headphones } from "lucide-react";
+import {
+  Mic,
+  MicOff,
+  AudioLines,
+  Headphones,
+  HeadphoneOff,
+  SlidersHorizontal,
+  X,
+  PhoneOff,
+  Settings,
+  MessageCircle,
+} from "lucide-react";
 import { Voice } from "../voice";
 import type { Person } from "../model";
 import "../style.css";
@@ -9,15 +20,14 @@ export const Route = createFileRoute("/")({ component: Home });
 const empty = {
   id: "",
   people: {} as Record<string, Person>,
-  lines: [] as string[],
+
   enabled: false,
 };
 const useRoom = create(() => empty);
 function Home() {
-  const { id, people, lines, enabled } = useRoom();
+  const { id, people, enabled } = useRoom();
   const me = people[id];
-  const host = useRef<HTMLDivElement>(null),
-    log = useRef<HTMLDivElement>(null);
+  const host = useRef<HTMLDivElement>(null);
   const socket = useRef<WebSocket | null>(null),
     voice = useRef<Voice | null>(null);
   const [status, setStatus] = useState("接続中"),
@@ -51,14 +61,64 @@ function Home() {
       );
       voice.current = v;
       await v.start();
+      if (quiet) await v.audio.suspend();
       if (v === voice.current) setAudio("音声から退出");
     } catch {
       if (!v || voice.current === v) stop("音声を再試行");
     }
   }
+  const [panel, setPanel] = useState(false),
+    [active, setActive] = useState(""),
+    [editing, setEditing] = useState(false),
+    [draft, setDraft] = useState(""),
+    [quiet, setQuiet] = useState(false);
+  const [bubbles, setBubbles] = useState<
+    Record<string, { text: string; draft: boolean }>
+  >({});
+  const latest = useRef("");
+  const fade = useRef(0),
+    pending = useRef(0),
+    expiry = useRef(new Map<string, number>());
+  function bubble(key: string, text: string, draft: boolean) {
+    clearTimeout(expiry.current.get(key));
+    setBubbles((old) => {
+      const next = { ...old };
+      if (text) next[key] = { text, draft };
+      else delete next[key];
+      return next;
+    });
+    if (text)
+      expiry.current.set(
+        key,
+        window.setTimeout(() => bubble(key, "", false), draft ? 30000 : 6000),
+      );
+    else expiry.current.delete(key);
+  }
+  function finish(text: string) {
+    clearTimeout(pending.current);
+    pending.current = 0;
+    send({ type: "chat", text, draft: false });
+    setEditing(false);
+    setDraft("");
+  }
   useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [lines]);
+    function key(e: KeyboardEvent) {
+      if (
+        e.key === "/" &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !editing &&
+        id
+      ) {
+        e.preventDefault();
+        setEditing(true);
+        setPanel(false);
+      } else if (e.key === "Escape" && !editing) setPanel(false);
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [editing, id]);
   useEffect(() => {
     let disposed = false,
       destroy: (() => void) | undefined;
@@ -91,8 +151,8 @@ function Home() {
         useRoom.setState({ people });
         mix();
       }
-      if (m.line)
-        useRoom.setState((s) => ({ lines: [...s.lines.slice(-79), m.line] }));
+      if (m.bubble) bubble(m.bubble, m.text, m.draft);
+      if (m.left) bubble(m.left, "", false);
     };
     ws.onclose = () => {
       stop();
@@ -120,6 +180,9 @@ function Home() {
     return () => {
       disposed = true;
       destroy?.();
+      clearTimeout(pending.current);
+      clearTimeout(fade.current);
+      expiry.current.forEach(clearTimeout);
       clearInterval(timer);
       ws.onclose = ws.onmessage = null;
       stop();
@@ -128,93 +191,198 @@ function Home() {
     };
   }, []);
   return (
-    <main className="max-w-6xl mx-auto px-5 py-8">
-      <header className="flex justify-between items-center mb-10">
-        <b className="text-xl tracking-tight">◩ heimenchat</b>
-        <span className="flex gap-2 items-center text-sm">
-          <Users size={17} />
-          {Object.keys(people).length} 人 · {status}
+    <main>
+      <header>
+        <AudioLines size={29} />
+        <strong>heimenchat</strong>
+        <i />
+        広場 01
+        <span className="count">
+          <em style={{ background: id ? "#47dc78" : "#fcb05e" }} />
+          {id ? Object.keys(people).length + " 人" : status}
         </span>
+        <button
+          aria-label="設定"
+          aria-expanded={panel}
+          onClick={() => setPanel(!panel)}
+        >
+          <Settings size={20} />
+        </button>
       </header>
-      <div className="grid lg:grid-cols-[1fr_310px] gap-6">
-        <section>
-          <div className="flex justify-between items-center mb-4">
-            <h1 className="text-3xl font-bold">広場 01</h1>
-            <button disabled={!enabled} onClick={toggle}>
-              {me?.live ? <Mic /> : <MicOff />}
-              {enabled ? audio : "音声未設定"}
-            </button>
-          </div>
-          <div ref={host} className="board" />
-          <p className="text-sm my-4">
-            クリック・ドラッグで移動　·　{me?.name}
-          </p>
-          <div className="grid sm:grid-cols-2 gap-5">
-            {(["speak", "hear"] as const).map((k) => (
-              <label
-                key={k}
-                style={{ color: k === "speak" ? "#13775a" : "#6550b9" }}
-              >
-                <span className="flex gap-2">
-                  {k === "speak" ? <Mic /> : <Headphones />}
-                  {k === "speak" ? "声が届く距離" : "聞こえる距離"}
-                  <b className="ml-auto">{ranges[k]}</b>
-                </span>
-                <input
-                  className="w-full mt-3 accent-current"
-                  type="range"
-                  min="40"
-                  max="360"
-                  step="10"
-                  value={ranges[k]}
-                  onChange={(e) => {
-                    const next = { ...ranges, [k]: +e.target.value };
-                    setRanges(next);
-                    send({ type: "range", ...next });
-                  }}
-                />
-              </label>
-            ))}
-          </div>
-        </section>
-        <aside className="bg-white rounded-3xl p-5 flex flex-col min-h-72">
-          <h2 className="font-bold">広場のチャット</h2>
-          <div
-            ref={log}
-            className="flex-1 basis-0 overflow-auto my-5 text-sm break-all"
-            aria-live="polite"
-          >
-            {!lines.length && "まだメッセージはありません"}
-            {lines.map((s, i) => (
-              <p className="mb-3" key={i}>
-                {s}
-              </p>
-            ))}
-          </div>
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              send({
-                type: "chat",
-                text: new FormData(e.currentTarget).get("text"),
-              });
-              e.currentTarget.reset();
-            }}
-          >
-            <input
-              className="min-w-0 flex-1"
-              name="text"
-              placeholder="メッセージを入力"
-              maxLength={200}
-              required
+      <div className="world">
+        {me &&
+          (["speak", "hear"] as const).map((k) => (
+            <div
+              key={k}
+              data-range={k}
+              className={
+                "ringZone " +
+                (panel ? "visibleZone " : "") +
+                (panel && active === k ? "adjust" : "")
+              }
+              style={{
+                left: me.x / 8 + "%",
+                top: me.y / 4.8 + "%",
+                width: ranges[k] / 4 + "%",
+              }}
             />
-            <button disabled={!me} aria-label="送信">
-              <Send size={18} />
-            </button>
-          </form>
-        </aside>
+          ))}
+        <div ref={host} className="board" />
+        {Object.values(people).map((p) => {
+          const input = editing && p.id === id,
+            msg = bubbles[p.id];
+          if (!input && !msg) return null;
+          const below = p.y < 100;
+          return (
+            <div
+              key={p.id}
+              className={"anchor " + (below ? "below" : "")}
+              style={{ left: p.x / 8 + "%", top: p.y / 4.8 + "%" }}
+            >
+              <div
+                className={"bubble " + (msg?.draft && !input ? "typing" : "")}
+                style={{
+                  translate:
+                    "clamp(calc(12px - " +
+                    p.x / 8 +
+                    "cqw), -50%, calc(100cqw - " +
+                    p.x / 8 +
+                    "cqw - 100% - 12px)) 0",
+                }}
+              >
+                {input ? (
+                  <input
+                    autoFocus
+                    aria-label="吹き出し"
+                    placeholder="入力中も全員に共有"
+                    maxLength={160}
+                    value={draft}
+                    onChange={(e) => {
+                      const text = e.target.value;
+                      setDraft(text);
+                      latest.current = text;
+                      if (!pending.current)
+                        pending.current = window.setTimeout(() => {
+                          pending.current = 0;
+                          send({
+                            type: "chat",
+                            text: latest.current,
+                            draft: true,
+                          });
+                        }, 80);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229)
+                        return;
+                      if (e.key === "Enter") finish(draft.trim());
+                      if (e.key === "Escape") finish("");
+                    }}
+                  />
+                ) : (
+                  msg.text
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
+      {panel && (
+        <aside>
+          <h2>
+            音声の距離
+            <button aria-label="閉じる" onClick={() => setPanel(false)}>
+              <X size={20} />
+            </button>
+          </h2>
+          {(["speak", "hear"] as const).map((k) => (
+            <label key={k} data-kind={k}>
+              <span>
+                {k === "speak" ? <Mic size={20} /> : <Headphones size={20} />}
+                {k === "speak"
+                  ? "自分の声が届く距離"
+                  : "相手の声が聞こえる距離"}
+                <b>{ranges[k] / 20} m</b>
+              </span>
+              <input
+                type="range"
+                min="40"
+                max="360"
+                step="10"
+                value={ranges[k]}
+                style={{
+                  background:
+                    "linear-gradient(to right,var(--accent) " +
+                    (ranges[k] - 40) / 3.2 +
+                    "%,#44474f 0)",
+                }}
+                onChange={(e) => {
+                  const next = { ...ranges, [k]: +e.target.value };
+                  setRanges(next);
+                  send({ type: "range", ...next });
+                  setActive(k);
+                  clearTimeout(fade.current);
+                  fade.current = window.setTimeout(() => setActive(""), 340);
+                }}
+              />
+              <small>
+                2 m <span>18 m</span>
+              </small>
+            </label>
+          ))}
+        </aside>
+      )}
+      <footer>
+        <button
+          aria-label={enabled ? audio : "音声未設定"}
+          title={enabled ? audio : "音声未設定"}
+          disabled={!enabled}
+          onClick={toggle}
+        >
+          {me?.live ? <Mic /> : <MicOff />}
+        </button>
+        <button
+          aria-label="受信音を消す"
+          aria-pressed={quiet}
+          onClick={() => {
+            if (quiet) void voice.current?.audio.resume();
+            else void voice.current?.audio.suspend();
+            setQuiet(!quiet);
+          }}
+        >
+          {quiet ? <HeadphoneOff /> : <Headphones />}
+        </button>
+        <button
+          aria-label="音声の距離"
+          aria-expanded={panel}
+          onClick={() => setPanel(!panel)}
+        >
+          <SlidersHorizontal />
+        </button>
+        <i />
+        <button
+          title="広場から退出"
+          aria-label="広場から退出"
+          onClick={() => socket.current?.close()}
+        >
+          <PhoneOff color="#ff5757" />
+        </button>
+      </footer>
+      {id && (
+        <button
+          className="hint"
+          title="吹き出しを開く"
+          onClick={() => {
+            setEditing(true);
+            setPanel(false);
+          }}
+        >
+          <MessageCircle size={16} /> /
+        </button>
+      )}
+      {!id && <div className="notice">{status}</div>}
+      {enabled && audio === "音声を再試行" && (
+        <div className="notice">音声接続に失敗しました</div>
+      )}
     </main>
   );
 }

@@ -93,10 +93,11 @@ test("microphone offer, remote track, answer and unsubscribe with a simulated SF
     };
   });
   await page.goto("/");
-  await page.getByText("音声に参加").click();
+  await page.getByRole("button", { name: "音声に参加" }).click();
   await expect(page.locator("body")).toHaveAttribute("data-answer", "ok");
+  await page.getByRole("button", { name: "音声の距離" }).click();
   await page.getByRole("slider").first().press("Home");
   await expect(page.locator("body")).toHaveAttribute("data-drop", "1");
-  await page.getByText("音声から退出").click();
-  await expect(page.getByText("音声に参加")).toBeVisible();
+  await page.getByRole("button", { name: "音声から退出" }).click();
+  await expect(page.getByRole("button", { name: "音声に参加" })).toBeVisible();
 });

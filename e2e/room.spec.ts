@@ -20,12 +20,30 @@ test("two guests share movement, ranges and chat", async ({ browser }) => {
       ),
     )
     .toBe(true);
+  await a.getByRole("button", { name: "音声の距離" }).click();
   await a.getByRole("slider").first().press("Home");
   await expect
     .poll(() => frames.some((f) => f.includes('"speak":40')))
     .toBe(true);
-  await a.getByPlaceholder("メッセージを入力").fill("こんにちは");
-  await a.getByRole("button", { name: "送信" }).click();
+  await expect(a.locator("[data-range=speak]")).toHaveCSS("opacity", "0.26");
+  await a.getByRole("button", { name: "閉じる" }).click();
+  await expect(a.locator("[data-range=speak]")).toHaveCSS("opacity", "0");
+  await a.keyboard.press("/");
+  const editor = a.getByRole("textbox");
+  await expect(editor).toBeFocused();
+  const ime = await a.context().newCDPSession(a);
+  await ime.send("Input.imeSetComposition", {
+    text: "こんに",
+    selectionStart: 3,
+    selectionEnd: 3,
+  });
+  await expect(b.getByText("こんに")).toBeVisible();
+  await ime.send("Input.insertText", { text: "こんにちは" });
+  await editor.press("Escape");
+  await expect(b.getByText("こんに")).toHaveCount(0);
+  await a.keyboard.press("/");
+  await editor.fill("こんにちは");
+  await editor.press("Enter");
   await expect(b.getByText(/こんにちは/)).toBeVisible();
   await a.close();
   await expect(b.getByText(/1 人/)).toBeVisible();
