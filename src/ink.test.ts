@@ -1,5 +1,6 @@
 import { expect, it, vi, beforeEach, afterEach } from "vitest";
 import { Ink } from "./ink.server";
+import { DEFAULT_PEN_COLOR, DEFAULT_PEN_SIZE } from "./pen-style";
 
 const UUID_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
 const UUID_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
@@ -30,13 +31,104 @@ it("broadcasts incremental ink batches and accumulates points", () => {
   ink.handle("alice", inkMsg(UUID_A, [1, 2, 3, 4]), emit);
   ink.handle("alice", inkMsg(UUID_A, [5, 6], true), emit);
   expect(events).toEqual([
-    { ink: { owner: "alice", key: UUID_A, points: [1, 2, 3, 4], done: false } },
-    { ink: { owner: "alice", key: UUID_A, points: [5, 6], done: true } },
+    {
+      ink: {
+        owner: "alice",
+        key: UUID_A,
+        points: [1, 2, 3, 4],
+        done: false,
+        size: DEFAULT_PEN_SIZE,
+        color: DEFAULT_PEN_COLOR,
+      },
+    },
+    {
+      ink: {
+        owner: "alice",
+        key: UUID_A,
+        points: [5, 6],
+        done: true,
+        size: DEFAULT_PEN_SIZE,
+        color: DEFAULT_PEN_COLOR,
+      },
+    },
   ]);
   const snap = ink.snapshot();
   expect(snap.inkSnapshot).toEqual([
-    { owner: "alice", key: UUID_A, points: [1, 2, 3, 4, 5, 6], done: true },
+    {
+      owner: "alice",
+      key: UUID_A,
+      points: [1, 2, 3, 4, 5, 6],
+      done: true,
+      size: DEFAULT_PEN_SIZE,
+      color: DEFAULT_PEN_COLOR,
+    },
   ]);
+});
+
+it("fixes the pen style at stroke creation and falls back to defaults", () => {
+  const ink = new Ink();
+  const { events, emit } = collect();
+  ink.handle(
+    "alice",
+    {
+      type: "ink",
+      key: UUID_A,
+      points: [1, 2],
+      done: false,
+      size: 12,
+      color: "#f43f5e",
+    },
+    emit,
+  );
+  // Later batches without style fields keep the created stroke's style.
+  ink.handle("alice", inkMsg(UUID_A, [3, 4], true), emit);
+  expect(events).toEqual([
+    {
+      ink: {
+        owner: "alice",
+        key: UUID_A,
+        points: [1, 2],
+        done: false,
+        size: 12,
+        color: "#f43f5e",
+      },
+    },
+    {
+      ink: {
+        owner: "alice",
+        key: UUID_A,
+        points: [3, 4],
+        done: true,
+        size: 12,
+        color: "#f43f5e",
+      },
+    },
+  ]);
+  // Unknown sizes and colors fall back to the defaults instead of leaking.
+  ink.handle(
+    "alice",
+    {
+      type: "ink",
+      key: UUID_B,
+      points: [5, 6],
+      done: true,
+      size: 99,
+      color: "javascript:alert(1)",
+    },
+    emit,
+  );
+  const last = events.at(-1)!.ink;
+  expect(last.size).toBe(DEFAULT_PEN_SIZE);
+  expect(last.color).toBe(DEFAULT_PEN_COLOR);
+  const snap = ink.snapshot().inkSnapshot;
+  expect(snap.find((x) => x.key === UUID_A)).toMatchObject({
+    size: 12,
+    color: "#f43f5e",
+  });
+  expect(snap.find((x) => x.key === UUID_B)).toMatchObject({
+    size: DEFAULT_PEN_SIZE,
+    color: DEFAULT_PEN_COLOR,
+  });
 });
 
 it("allows an empty done batch to finalize a stroke", () => {
@@ -46,7 +138,14 @@ it("allows an empty done batch to finalize a stroke", () => {
   ink.handle("alice", inkMsg(UUID_A, [], true), emit);
   expect(events).toHaveLength(2);
   expect(events[1]).toEqual({
-    ink: { owner: "alice", key: UUID_A, points: [], done: true },
+    ink: {
+      owner: "alice",
+      key: UUID_A,
+      points: [],
+      done: true,
+      size: DEFAULT_PEN_SIZE,
+      color: DEFAULT_PEN_COLOR,
+    },
   });
   expect(ink.snapshot().inkSnapshot[0].done).toBe(true);
 });
@@ -74,7 +173,14 @@ it("undoes only the owner's own stroke", () => {
   expect(events).toEqual([{ erase: { owner: "alice", key: UUID_A } }]);
   const snap = ink.snapshot();
   expect(snap.inkSnapshot).toEqual([
-    { owner: "bob", key: UUID_B, points: [3, 4], done: true },
+    {
+      owner: "bob",
+      key: UUID_B,
+      points: [3, 4],
+      done: true,
+      size: DEFAULT_PEN_SIZE,
+      color: DEFAULT_PEN_COLOR,
+    },
   ]);
 });
 
@@ -182,7 +288,14 @@ it("leave removes all of a user's strokes and broadcasts erases", () => {
   ]);
   const snap = ink.snapshot();
   expect(snap.inkSnapshot).toEqual([
-    { owner: "bob", key: UUID_C, points: [5, 6], done: true },
+    {
+      owner: "bob",
+      key: UUID_C,
+      points: [5, 6],
+      done: true,
+      size: DEFAULT_PEN_SIZE,
+      color: DEFAULT_PEN_COLOR,
+    },
   ]);
   // Leaving again is a no-op.
   events.length = 0;
@@ -249,6 +362,13 @@ it("same stroke key from different owners are independent", () => {
   ink.handle("alice", { type: "undo", key: UUID_A }, emit);
   expect(events).toEqual([{ erase: { owner: "alice", key: UUID_A } }]);
   expect(ink.snapshot().inkSnapshot).toEqual([
-    { owner: "bob", key: UUID_A, points: [3, 4], done: true },
+    {
+      owner: "bob",
+      key: UUID_A,
+      points: [3, 4],
+      done: true,
+      size: DEFAULT_PEN_SIZE,
+      color: DEFAULT_PEN_COLOR,
+    },
   ]);
 });

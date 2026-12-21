@@ -3,7 +3,14 @@ import { register } from "./passkey";
 
 type Frame = {
   id?: string;
-  ink?: { owner: string; key: string; points: unknown[]; done: boolean };
+  ink?: {
+    owner: string;
+    key: string;
+    points: unknown[];
+    done: boolean;
+    size?: number;
+    color?: string;
+  };
   erase?: { owner: string; key: string };
 };
 
@@ -153,5 +160,38 @@ test("pen strokes reach the peer as ink frames and undo erases them", async ({
   // Close the pages so the two sessions end here instead of lingering as
   // ghost people into every later test (browser.newPage pages are only
   // closed with the browser at the end of the whole run).
+  await Promise.all([a.close(), b.close()]);
+});
+
+test("pen style picker sends size and color with the ink frames", async ({
+  browser,
+}) => {
+  const { a, b, bFrames, me } = await pair(browser);
+  const pen = a.getByRole("button", { name: "ペン", exact: true });
+  await pen.click();
+
+  // The style picker appears next to the pen button while drawing is on.
+  const style = a.getByRole("button", { name: "ペンの太さと色" });
+  await style.click();
+  await a.getByRole("button", { name: "太", exact: true }).click();
+  await a.getByRole("button", { name: "ローズ" }).click();
+  // Toggle the picker closed so the canvas receives the next pointer events.
+  await style.click();
+
+  const baseline = await inkPixels(b);
+  await stroke(a);
+
+  // The peer receives the chosen size and color with every ink batch.
+  const styled = () =>
+    inks(bFrames).filter(
+      (i) => i.owner === me && i.size === 12 && i.color === "#f43f5e",
+    );
+  await expect.poll(() => styled().length).toBeGreaterThan(0);
+  await expect
+    .poll(() => styled().filter((i) => i.done === true).length)
+    .toBeGreaterThan(0);
+  // The peer renders the thick colored stroke.
+  await expect.poll(() => inkPixels(b)).toBeGreaterThan(baseline);
+
   await Promise.all([a.close(), b.close()]);
 });

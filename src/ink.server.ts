@@ -14,6 +14,13 @@ const RATE_WINDOW_MS = 1000;
 const MAX_ROOM_STROKES = 120;
 const MAX_ROOM_NUMBERS = 48000;
 
+import {
+  DEFAULT_PEN_COLOR,
+  DEFAULT_PEN_SIZE,
+  penColorOf,
+  penSizeOf,
+} from "./pen-style";
+
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -22,6 +29,8 @@ type Stroke = {
   key: string;
   points: number[];
   done: boolean;
+  size: number;
+  color: string;
 };
 
 type UserInk = {
@@ -48,6 +57,8 @@ export class Ink {
       key: string;
       points: number[];
       done: boolean;
+      size: number;
+      color: string;
     }>;
   } {
     const inkSnapshot: Array<{
@@ -55,6 +66,8 @@ export class Ink {
       key: string;
       points: number[];
       done: boolean;
+      size: number;
+      color: string;
     }> = [];
     for (const user of this.users.values()) {
       for (const stroke of user.strokes.values()) {
@@ -63,6 +76,8 @@ export class Ink {
           key: stroke.key,
           points: [...stroke.points],
           done: stroke.done,
+          size: stroke.size,
+          color: stroke.color,
         });
       }
     }
@@ -111,6 +126,11 @@ export class Ink {
     }
 
     const done = m.done === true;
+    // Style fields are whitelisted against the shared palette; anything
+    // absent or unknown falls back to the default. The style is fixed when
+    // the stroke is created, so later batches cannot restyle it.
+    const size = penSizeOf(m.size) ?? DEFAULT_PEN_SIZE;
+    const color = penColorOf(m.color) ?? DEFAULT_PEN_COLOR;
 
     // Allow empty batches only when finalizing (done: true).
     // Reject before any state mutation so no empty stroke is persisted.
@@ -124,7 +144,7 @@ export class Ink {
         if (oldest) this.evict(owner, oldest, emit);
       }
       this.enforceRoomLimits(emit);
-      stroke = { owner, key, points: [], done: false };
+      stroke = { owner, key, points: [], done: false, size, color };
       user.strokes.set(key, stroke);
       user.order.push(key);
       this.roomOrder.push({ owner, key });
@@ -137,7 +157,16 @@ export class Ink {
     stroke.done = done;
     this.roomNumbers += points.length;
 
-    emit({ ink: { owner, key, points, done } });
+    emit({
+      ink: {
+        owner,
+        key,
+        points,
+        done,
+        size: stroke.size,
+        color: stroke.color,
+      },
+    });
     this.enforceRoomLimits(emit);
   }
 

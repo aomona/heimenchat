@@ -6,9 +6,23 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { Pen, Undo2 } from "lucide-react";
+import { Palette, Pen, Undo2 } from "lucide-react";
 import { getStroke } from "perfect-freehand";
 import { Button } from "@/components/ui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
+  DEFAULT_PEN_COLOR,
+  DEFAULT_PEN_SIZE,
+  PEN_COLOR_OPTIONS,
+  PEN_SIZES,
+  PEN_SIZE_OPTIONS,
+  penColorOf,
+  penSizeOf,
+} from "./pen-style";
 
 type View = { x: number; y: number; w: number; h: number };
 type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
@@ -18,6 +32,8 @@ type Stroke = {
   key: string;
   points: number[];
   done: boolean;
+  size: number;
+  color: string;
   path: Path2D | null;
   dirty: boolean;
   bounds: Bounds | null;
@@ -34,8 +50,9 @@ const MAX_NUMBERS = 4000;
 const MAX_BATCH_NUMBERS = 120;
 const FRAME_MS = 1000 / 15;
 // Stroke geometry lives in world space (it thickens with zoom, like tldraw);
-// the diameter is the on-screen size at zoom 1.
-const STROKE_WORLD_SIZE = 3;
+// the diameter is the on-screen size at zoom 1. The widest preset sizes the
+// bounds padding used for culling.
+const MAX_PEN_SIZE = Math.max(...PEN_SIZES);
 // perfect-freehand options, tuned after tldraw's defaults: velocity-based
 // thinning with simulated pressure, streamline input smoothing and eased
 // end tapers. `last` closes the tail only for finished strokes.
@@ -102,6 +119,8 @@ function makeStroke(
   key: string,
   points: number[],
   done: boolean,
+  size: number,
+  color: string,
 ): Stroke {
   const stroke: Stroke = {
     id: strokeId(owner, key),
@@ -109,6 +128,8 @@ function makeStroke(
     key,
     points: [],
     done,
+    size,
+    color,
     path: null,
     dirty: true,
     bounds: null,
@@ -125,10 +146,10 @@ function strokePath(stroke: Stroke) {
   const inputs: number[][] = [];
   for (let i = 0; i + 1 < stroke.points.length; i += 2)
     inputs.push([stroke.points[i], stroke.points[i + 1]]);
-  const outline = getStroke(inputs, strokeOptions(STROKE_WORLD_SIZE, stroke.done));
+  const outline = getStroke(inputs, strokeOptions(stroke.size, stroke.done));
   const path = new Path2D();
   if (outline.length === 1) {
-    path.arc(outline[0][0], outline[0][1], STROKE_WORLD_SIZE / 2, 0, Math.PI * 2);
+    path.arc(outline[0][0], outline[0][1], stroke.size / 2, 0, Math.PI * 2);
   } else if (outline.length > 1) {
     path.moveTo(outline[0][0], outline[0][1]);
     for (let i = 1; i < outline.length; i++) {
@@ -182,9 +203,61 @@ export function usePen(
   const dirtyRef = useRef(true);
   const penRef = useRef(false);
   const [pen, setPen] = useState(false);
+  const penSizeRef = useRef(DEFAULT_PEN_SIZE);
+  const penColorRef = useRef(DEFAULT_PEN_COLOR);
+  const [penSize, setPenSize] = useState(DEFAULT_PEN_SIZE);
+  const [penColor, setPenColor] = useState(DEFAULT_PEN_COLOR);
   idRef.current = id;
   sendRef.current = send;
   viewRef.current = view;
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("pen-style");
+      const value = raw ? (JSON.parse(raw) as unknown) : null;
+      const size = penSizeOf(
+        value && typeof value === "object" ? (value as any).size : undefined,
+      );
+      const color = penColorOf(
+        value && typeof value === "object" ? (value as any).color : undefined,
+      );
+      if (size) {
+        penSizeRef.current = size;
+        setPenSize(size);
+      }
+      if (color) {
+        penColorRef.current = color;
+        setPenColor(color);
+      }
+    } catch {
+      // Ignore unreadable or corrupt stored styles.
+    }
+  }, []);
+
+  const selectPenStyle = useCallback(
+    (size: number | null, color: string | null) => {
+      if (size) {
+        penSizeRef.current = size;
+        setPenSize(size);
+      }
+      if (color) {
+        penColorRef.current = color;
+        setPenColor(color);
+      }
+      try {
+        localStorage.setItem(
+          "pen-style",
+          JSON.stringify({
+            size: penSizeRef.current,
+            color: penColorRef.current,
+          }),
+        );
+      } catch {
+        // Private-mode storage failures are fine.
+      }
+    },
+    [],
+  );
 
   const invalidate = useCallback((immediate = false) => {
     dirtyRef.current = true;
@@ -214,6 +287,8 @@ export function usePen(
           key: active.stroke.key,
           points: [],
           done: true,
+          size: active.stroke.size,
+          color: active.stroke.color,
         });
       active.stroke.done ||= done;
       return;
@@ -227,6 +302,8 @@ export function usePen(
         key: active.stroke.key,
         points,
         done: done && offset === pending.length,
+        size: active.stroke.size,
+        color: active.stroke.color,
       });
     }
     pending.length = 0;
@@ -315,6 +392,8 @@ export function usePen(
             value.key,
             cleanPoints(value.points),
             value.done === true,
+            penSizeOf(value.size) ?? DEFAULT_PEN_SIZE,
+            penColorOf(value.color) ?? DEFAULT_PEN_COLOR,
           );
           next.set(stroke.id, stroke);
           if (value.owner === idRef.current && !nextOwn.includes(stroke.id))
@@ -356,7 +435,14 @@ export function usePen(
         } else {
           strokesRef.current.set(
             compositeId,
-            makeStroke(ink.owner, ink.key, points, ink.done === true),
+            makeStroke(
+              ink.owner,
+              ink.key,
+              points,
+              ink.done === true,
+              penSizeOf(ink.size) ?? DEFAULT_PEN_SIZE,
+              penColorOf(ink.color) ?? DEFAULT_PEN_COLOR,
+            ),
           );
         }
         invalidate();
@@ -416,6 +502,8 @@ export function usePen(
         crypto.randomUUID(),
         [point.x, point.y],
         false,
+        penSizeRef.current,
+        penColorRef.current,
       );
       strokesRef.current.set(stroke.id, stroke);
       ownRef.current.push(stroke.id);
@@ -512,7 +600,6 @@ export function usePen(
     let immediateFrame = false;
     let lastFrame = 0;
     let lastFlush = 0;
-    const color = getComputedStyle(canvas).color || "#fafafa";
 
     const render = () => {
       const rect = canvas.getBoundingClientRect();
@@ -544,12 +631,11 @@ export function usePen(
         -currentView.x * scaleX * dpr,
         -currentView.y * scaleY * dpr,
       );
-      const padding = STROKE_WORLD_SIZE * 2;
+      const padding = MAX_PEN_SIZE * 2;
       const left = currentView.x - padding;
       const right = currentView.x + currentView.w + padding;
       const top = currentView.y - padding;
       const bottom = currentView.y + currentView.h + padding;
-      context.fillStyle = color;
       context.globalAlpha = 0.9;
       for (const stroke of strokesRef.current.values()) {
         if (!stroke.points.length) continue;
@@ -562,6 +648,7 @@ export function usePen(
             bounds.minY > bottom)
         )
           continue;
+        context.fillStyle = stroke.color;
         context.fill(strokePath(stroke));
       }
       context.globalAlpha = 1;
@@ -695,6 +782,84 @@ export function usePen(
       >
         <Pen />
       </Button>
+      {pen && (
+        <Popover>
+          <PopoverTrigger
+            render={
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="relative z-10"
+                aria-label="ペンの太さと色"
+                title="ペンの太さと色"
+              />
+            }
+          >
+            <Palette />
+          </PopoverTrigger>
+          <PopoverContent align="center" side="top" className="w-auto">
+            <div className="flex flex-col gap-3">
+              <div>
+                <div className="mb-1.5 text-xs text-muted-foreground">
+                  太さ
+                </div>
+                <div className="flex items-center gap-1">
+                  {PEN_SIZE_OPTIONS.map((option) => (
+                    <Button
+                      key={option.value}
+                      type="button"
+                      size="icon"
+                      variant={penSize === option.value ? "secondary" : "ghost"}
+                      aria-label={option.name}
+                      aria-pressed={penSize === option.value}
+                      title={option.name}
+                      onClick={() => selectPenStyle(option.value, null)}
+                    >
+                      <span
+                        className="rounded-full bg-current"
+                        style={{
+                          width: option.value + 3,
+                          height: option.value + 3,
+                        }}
+                      />
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="mb-1.5 text-xs text-muted-foreground">
+                  色
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {PEN_COLOR_OPTIONS.map((option) => (
+                    <Button
+                      key={option.value}
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label={option.name}
+                      aria-pressed={penColor === option.value}
+                      title={option.name}
+                      onClick={() => selectPenStyle(null, option.value)}
+                      className={
+                        penColor === option.value
+                          ? "ring-2 ring-primary ring-offset-2 ring-offset-popover"
+                          : ""
+                      }
+                    >
+                      <span
+                        className="size-4 rounded-full"
+                        style={{ backgroundColor: option.value }}
+                      />
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </PopoverContent>
+        </Popover>
+      )}
       <Button
         type="button"
         size="icon"
