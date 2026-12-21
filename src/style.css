@@ -193,51 +193,65 @@ main {
   pointer-events: none;
   z-index: 1;
 }
-.anchor:has(input) {
+.anchor:has(textarea) {
   z-index: 2;
+}
+.anchor {
+  --bubble-bg: var(--foreground);
 }
 .bubble {
   position: absolute;
-  bottom: calc(2.5cqw + 15px);
-  background: var(--popover);
-  color: var(--popover-foreground);
-  padding: 10px 16px;
-  border-radius: var(--radius);
-  box-shadow: 0 4px 14px #0004;
+  bottom: calc(2.5cqw + 9px);
+  background: var(--bubble-bg);
+  color: var(--background);
+  padding: 4px 9px;
+  border-radius: 10px;
   width: max-content;
-  max-width: min(300px, 90vw);
-  font-size: 15px;
+  max-width: min(190px, 78vw);
+  font-size: 13px;
+  line-height: 18px;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   max-height: 24dvh;
   overflow: auto;
 }
-.anchor:after {
+.anchor::after {
   content: "";
   position: absolute;
-  bottom: calc(2.5cqw + 10px);
-  left: -6px;
-  border: 6px solid transparent;
-  border-top-color: var(--popover);
-  border-bottom: none;
+  bottom: calc(2.5cqw + 4px);
+  left: -5px;
+  border: 5px solid transparent;
+  border-top-color: var(--bubble-bg);
+  border-bottom: 0;
 }
 .below .bubble {
-  top: calc(5cqw + 14px);
+  top: calc(5cqw + 10px);
   bottom: auto;
 }
-.below:after {
-  top: calc(5cqw + 9px);
+.below::after {
+  top: calc(5cqw + 5px);
   bottom: auto;
   rotate: 180deg;
 }
-.bubble input {
+.bubble textarea {
+  display: block;
+  field-sizing: content;
+  min-width: 18px;
+  max-width: min(172px, calc(78vw - 18px));
+  max-height: 18dvh;
   pointer-events: auto;
-  width: min(218px, 60vw);
+  resize: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  overflow-wrap: anywhere;
 }
-.typing {
-  color: var(--muted-foreground);
-}
-.typing:after {
-  content: "▏";
-  color: #3460f0;
+.typing::after {
+  content: "";
+  display: inline-block;
+  height: 1em;
+  width: 1px;
+  vertical-align: middle;
+  background: currentColor;
+  margin-left: 1px;
 }

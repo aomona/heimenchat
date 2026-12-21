@@ -31,6 +31,10 @@ test("two guests share movement, ranges and chat", async ({ browser }) => {
   await a.keyboard.press("/");
   const editor = a.getByRole("textbox");
   await expect(editor).toBeFocused();
+  await expect(editor).not.toHaveAttribute("placeholder");
+  await expect
+    .poll(() => editor.evaluate((el) => el.clientWidth))
+    .toBeLessThan(40);
   const ime = await a.context().newCDPSession(a);
   await ime.send("Input.imeSetComposition", {
     text: "こんに",

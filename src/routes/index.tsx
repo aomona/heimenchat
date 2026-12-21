@@ -6,7 +6,6 @@ import {
   CardAction,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
@@ -268,10 +267,10 @@ function Home() {
                 }}
               >
                 {input ? (
-                  <Input
+                  <textarea
+                    rows={1}
                     autoFocus
                     aria-label="吹き出し"
-                    placeholder="入力中も全員に共有"
                     maxLength={160}
                     value={draft}
                     onChange={(e) => {
@@ -291,7 +290,10 @@ function Home() {
                     onKeyDown={(e) => {
                       if (e.nativeEvent.isComposing || e.keyCode === 229)
                         return;
-                      if (e.key === "Enter") finish(draft.trim());
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        finish(draft.trim());
+                      }
                       if (e.key === "Escape") finish("");
                     }}
                   />
@@ -406,14 +408,15 @@ function Home() {
       {id && (
         <Button
           variant="outline"
-          className="absolute bottom-6 left-3"
-          title="吹き出しを開く"
+          size="icon-sm"
+          className="absolute bottom-6 left-3 pointer-fine:hidden"
+          aria-label="吹き出し"
           onClick={() => {
             setEditing(true);
             setPanel(false);
           }}
         >
-          <MessageCircle size={16} /> /
+          <MessageCircle size={16} />
         </Button>
       )}
       {!id && <div className="notice">{status}</div>}
