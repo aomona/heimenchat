@@ -8,7 +8,7 @@ export const Route = createRootRoute({
     ],
   }),
   shellComponent: ({ children }) => (
-    <html lang="ja">
+    <html lang="ja" className="dark">
       <head>
         <HeadContent />
       </head>

@@ -1,3 +1,15 @@
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardContent,
+  CardAction,
+} from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
+import { Slider } from "@/components/ui/slider";
+import { Button } from "@/components/ui/button";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
@@ -191,23 +203,28 @@ function Home() {
     };
   }, []);
   return (
-    <main>
-      <header>
+    <main className="relative grid h-dvh place-items-center overflow-hidden">
+      <header className="absolute inset-x-4 top-4 z-10 flex items-center gap-2 sm:gap-4 text-sm">
         <AudioLines size={29} />
-        <strong>heimenchat</strong>
-        <i />
+        <strong className="text-lg">heimenchat</strong>
+        <Separator orientation="vertical" className="h-5!" />
         広場 01
-        <span className="count">
-          <em style={{ background: id ? "#47dc78" : "#fcb05e" }} />
+        <Badge variant="secondary" className="ml-auto">
+          <em
+            className="size-2 rounded-full"
+            style={{ background: id ? "#47dc78" : "#fcb05e" }}
+          />
           {id ? Object.keys(people).length + " 人" : status}
-        </span>
-        <button
+        </Badge>
+        <Button
+          variant="outline"
+          size="icon"
           aria-label="設定"
           aria-expanded={panel}
           onClick={() => setPanel(!panel)}
         >
           <Settings size={20} />
-        </button>
+        </Button>
       </header>
       <div className="world">
         {me &&
@@ -251,7 +268,7 @@ function Home() {
                 }}
               >
                 {input ? (
-                  <input
+                  <Input
                     autoFocus
                     aria-label="吹き出し"
                     placeholder="入力中も全員に共有"
@@ -287,60 +304,75 @@ function Home() {
         })}
       </div>
       {panel && (
-        <aside>
-          <h2>
-            音声の距離
-            <button aria-label="閉じる" onClick={() => setPanel(false)}>
-              <X size={20} />
-            </button>
-          </h2>
-          {(["speak", "hear"] as const).map((k) => (
-            <label key={k} data-kind={k}>
-              <span>
-                {k === "speak" ? <Mic size={20} /> : <Headphones size={20} />}
-                {k === "speak"
-                  ? "自分の声が届く距離"
-                  : "相手の声が聞こえる距離"}
-                <b>{ranges[k] / 20} m</b>
-              </span>
-              <input
-                type="range"
-                min="40"
-                max="360"
-                step="10"
-                value={ranges[k]}
-                style={{
-                  background:
-                    "linear-gradient(to right,var(--accent) " +
-                    (ranges[k] - 40) / 3.2 +
-                    "%,#44474f 0)",
-                }}
-                onChange={(e) => {
-                  const next = { ...ranges, [k]: +e.target.value };
-                  setRanges(next);
-                  send({ type: "range", ...next });
-                  setActive(k);
-                  clearTimeout(fade.current);
-                  fade.current = window.setTimeout(() => setActive(""), 340);
-                }}
-              />
-              <small>
-                2 m <span>18 m</span>
-              </small>
-            </label>
-          ))}
-        </aside>
+        <Card className="absolute top-18 right-4 z-10 w-[min(340px,calc(100vw-32px))] max-h-[calc(100dvh-160px)] overflow-auto">
+          <CardHeader className="items-center">
+            <CardTitle>音声の距離</CardTitle>
+            <CardAction>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label="閉じる"
+                onClick={() => setPanel(false)}
+              >
+                <X />
+              </Button>
+            </CardAction>
+          </CardHeader>
+          <CardContent className="grid gap-6">
+            {(["speak", "hear"] as const).map((k) => (
+              <div key={k} className="grid gap-3" data-kind={k}>
+                <div
+                  className="flex items-center gap-2 text-sm font-medium"
+                  id={k}
+                >
+                  {k === "speak" ? <Mic size={16} /> : <Headphones size={16} />}
+                  {k === "speak"
+                    ? "自分の声が届く距離"
+                    : "相手の声が聞こえる距離"}
+                  <span className="ml-auto tabular-nums">
+                    {ranges[k] / 20} m
+                  </span>
+                </div>
+                <Slider
+                  aria-labelledby={k}
+                  min={40}
+                  max={360}
+                  step={10}
+                  value={[ranges[k]]}
+                  onValueChange={(value) => {
+                    const next = {
+                      ...ranges,
+                      [k]: Array.isArray(value) ? value[0] : value,
+                    };
+                    setRanges(next);
+                    send({ type: "range", ...next });
+                    setActive(k);
+                    clearTimeout(fade.current);
+                    fade.current = window.setTimeout(() => setActive(""), 340);
+                  }}
+                />
+                <small className="flex justify-between text-xs text-muted-foreground">
+                  2 m <span>18 m</span>
+                </small>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
       )}
-      <footer>
-        <button
+      <footer className="absolute bottom-6 flex items-center gap-1 rounded-xl border bg-card p-1 shadow-sm">
+        <Button
+          variant="ghost"
+          size="icon"
           aria-label={enabled ? audio : "音声未設定"}
           title={enabled ? audio : "音声未設定"}
           disabled={!enabled}
           onClick={toggle}
         >
           {me?.live ? <Mic /> : <MicOff />}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
           aria-label="受信音を消す"
           aria-pressed={quiet}
           onClick={() => {
@@ -350,26 +382,31 @@ function Home() {
           }}
         >
           {quiet ? <HeadphoneOff /> : <Headphones />}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
           aria-label="音声の距離"
           aria-expanded={panel}
           onClick={() => setPanel(!panel)}
         >
           <SlidersHorizontal />
-        </button>
-        <i />
-        <button
+        </Button>
+        <Separator orientation="vertical" className="h-5!" />
+        <Button
+          variant="destructive"
+          size="icon"
           title="広場から退出"
           aria-label="広場から退出"
           onClick={() => socket.current?.close()}
         >
-          <PhoneOff color="#ff5757" />
-        </button>
+          <PhoneOff />
+        </Button>
       </footer>
       {id && (
-        <button
-          className="hint"
+        <Button
+          variant="outline"
+          className="absolute bottom-6 left-3"
           title="吹き出しを開く"
           onClick={() => {
             setEditing(true);
@@ -377,7 +414,7 @@ function Home() {
           }}
         >
           <MessageCircle size={16} /> /
-        </button>
+        </Button>
       )}
       {!id && <div className="notice">{status}</div>}
       {enabled && audio === "音声を再試行" && (
