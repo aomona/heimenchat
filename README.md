@@ -42,7 +42,7 @@ pnpm exec playwright test
 pnpm exec wrangler deploy --dry-run
 ```
 
-E2E はローカル Worker の2人同期と、模擬 SFU・仮想マイクによる WebRTC の接続手順を検証します。実際の SFU、聴感、休止復帰は別途実機確認が必要です。
+E2E はローカル Worker の2人同期と、模擬 SFU・仮想マイクによる WebRTC の接続手順を検証します。実 SFU は音声設定済みの開発サーバーを起動し、別のターミナルで `LIVE_AUDIO_URL=http://localhost:5173 pnpm exec playwright test live-audio` を実行すると検証できます。仮想マイクを使うゲスト2人が広場に入室し、双方の Web Audio 出力に信号が届くことを確認します。ほかの参加者にもテスト音が届く可能性があるため、無人の環境で実行してください。SFU の通信量を消費します。実機での聴感と休止復帰は別途確認が必要です。
 
 ## Cloudflare Workers
 
