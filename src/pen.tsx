@@ -580,7 +580,10 @@ export function usePen(
         }
         if (
           dirtyRef.current &&
-          (immediate || !activeRef.current || time - lastFrame >= FRAME_MS)
+          // While drawing, redraw every frame so the stroke tip tracks the
+          // pointer smoothly; the FRAME_MS cap only throttles idle redraws
+          // (incoming ink), not the active stroke.
+          (immediate || activeRef.current || time - lastFrame >= FRAME_MS)
         ) {
           render();
           dirtyRef.current = false;
