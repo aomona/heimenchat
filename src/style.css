@@ -196,49 +196,52 @@ main {
 .anchor:has(textarea) {
   z-index: 2;
 }
-.anchor {
-  --bubble-bg: var(--foreground);
-}
 .bubble {
+  --offset: calc(1.9cqw + 3px);
+  --width: min(192px, 46cqw);
   position: absolute;
-  bottom: calc(2.5cqw + 9px);
-  background: var(--bubble-bg);
-  color: var(--background);
-  padding: 4px 9px;
-  border-radius: 10px;
+  left: var(--offset);
+  bottom: var(--offset);
   width: max-content;
-  max-width: min(190px, 78vw);
+  max-width: var(--width);
+  max-height: min(24dvh, 22cqw);
+  padding: 5px 11px;
+  border-radius: 15px 15px 15px 2px;
+  background: #34373d;
+  color: white;
+  box-shadow:
+    inset 0 0 0 1px #0002,
+    0 3px 10px #0003;
   font-size: 13px;
   line-height: 18px;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-  max-height: 24dvh;
   overflow: auto;
+  pointer-events: auto;
 }
-.anchor::after {
-  content: "";
-  position: absolute;
-  bottom: calc(2.5cqw + 4px);
-  left: -5px;
-  border: 5px solid transparent;
-  border-top-color: var(--bubble-bg);
-  border-bottom: 0;
+.anchor[data-self="true"] .bubble {
+  background: white;
+  color: #171717;
 }
-.below .bubble {
-  top: calc(5cqw + 10px);
+.anchor[data-side="left"] .bubble {
+  left: auto;
+  right: var(--offset);
+  border-radius: 15px 15px 2px 15px;
+}
+.anchor[data-below="true"] .bubble {
+  top: var(--offset);
   bottom: auto;
+  border-radius: 2px 15px 15px;
 }
-.below::after {
-  top: calc(5cqw + 5px);
-  bottom: auto;
-  rotate: 180deg;
+.anchor[data-below="true"][data-side="left"] .bubble {
+  border-radius: 15px 2px 15px 15px;
 }
 .bubble textarea {
   display: block;
   field-sizing: content;
   min-width: 18px;
-  max-width: min(172px, calc(78vw - 18px));
-  max-height: 18dvh;
+  max-width: calc(var(--width) - 22px);
+  max-height: min(18dvh, calc(22cqw - 10px));
   pointer-events: auto;
   resize: none;
   outline: none;

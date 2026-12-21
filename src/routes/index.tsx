@@ -248,23 +248,18 @@ function Home() {
           const input = editing && p.id === id,
             msg = bubbles[p.id];
           if (!input && !msg) return null;
-          const below = p.y < 100;
+          const below = p.y < 200;
           return (
             <div
               key={p.id}
-              className={"anchor " + (below ? "below" : "")}
+              className="anchor"
+              data-side={p.x > 400 ? "left" : "right"}
+              data-below={below}
+              data-self={p.id === id}
               style={{ left: p.x / 8 + "%", top: p.y / 4.8 + "%" }}
             >
               <div
                 className={"bubble " + (msg?.draft && !input ? "typing" : "")}
-                style={{
-                  translate:
-                    "clamp(calc(12px - " +
-                    p.x / 8 +
-                    "cqw), -50%, calc(100cqw - " +
-                    p.x / 8 +
-                    "cqw - 100% - 12px)) 0",
-                }}
               >
                 {input ? (
                   <textarea
