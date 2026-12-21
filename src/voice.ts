@@ -1,4 +1,5 @@
 import { sound, type Person } from "./model";
+import { SpeechMeter } from "./meter";
 type Reply = {
   sessionDescription?: RTCSessionDescriptionInit;
   tracks?: { mid: string }[];
@@ -10,6 +11,8 @@ export class Voice {
   });
   audio = new AudioContext();
   stream?: MediaStream;
+  mic?: { source: MediaStreamAudioSourceNode; meter: SpeechMeter };
+  meterState: AudioContextState = "suspended";
   links = new Map<
     string,
     {
@@ -18,6 +21,7 @@ export class Voice {
       pan: StereoPannerNode;
       source: MediaStreamAudioSourceNode;
       element: HTMLAudioElement;
+      meter: SpeechMeter;
     }
   >();
   targets: string[] = [];
@@ -54,6 +58,11 @@ export class Voice {
       return;
     }
     track.onended = this.fail;
+    const source = this.audio.createMediaStreamSource(this.stream),
+      analyser = this.audio.createAnalyser();
+    analyser.fftSize = 1024;
+    source.connect(analyser);
+    this.mic = { source, meter: new SpeechMeter(analyser) };
     this.pc.addTransceiver(track, { direction: "sendonly" });
     await this.pc.setLocalDescription(await this.pc.createOffer());
     const r = await this.call("publish", {
@@ -83,6 +92,7 @@ export class Voice {
           const [id, l] = old;
           l.source.disconnect();
           l.pan.disconnect();
+          l.meter.disconnect();
           l.element.srcObject = null;
           this.links.delete(id);
           await this.call("drop", { mid: l.mid });
@@ -110,10 +120,20 @@ export class Voice {
         void element.play().catch(() => {});
         const source = this.audio.createMediaStreamSource(stream),
           gain = this.audio.createGain(),
-          pan = this.audio.createStereoPanner();
+          pan = this.audio.createStereoPanner(),
+          analyser = this.audio.createAnalyser();
+        analyser.fftSize = 1024;
         gain.gain.value = 0;
         source.connect(gain).connect(pan).connect(this.audio.destination);
-        this.links.set(id, { mid, gain, pan, source, element });
+        source.connect(analyser);
+        this.links.set(id, {
+          mid,
+          gain,
+          pan,
+          source,
+          element,
+          meter: new SpeechMeter(analyser),
+        });
         this.refresh();
       }
     } catch {
@@ -129,12 +149,34 @@ export class Voice {
       l.pan.pan.setTargetAtTime(v.pan, this.audio.currentTime, 0.03);
     }
   }
+  speaking(personId: string, selfId: string): number {
+    if (this.closed) return 0;
+    const state = this.audio.state;
+    if (state !== this.meterState) {
+      // A suspended or interrupted context renders no samples; drop cached
+      // levels so resuming never replays stale speech.
+      this.meterState = state;
+      this.mic?.meter.silence();
+      for (const l of this.links.values()) l.meter.silence();
+    }
+    if (state !== "running") return 0;
+    const now = performance.now();
+    const meter =
+      personId === selfId ? this.mic?.meter : this.links.get(personId)?.meter;
+    return meter ? meter.read(now) : 0;
+  }
   close() {
     this.closed = true;
     this.pending?.(null);
     this.stream?.getTracks().forEach((t) => t.stop());
+    this.mic?.source.disconnect();
+    this.mic?.meter.disconnect();
+    this.mic = undefined;
     this.pc.close();
-    for (const l of this.links.values()) l.element.srcObject = null;
+    for (const l of this.links.values()) {
+      l.element.srcObject = null;
+      l.meter.disconnect();
+    }
     void this.audio.close();
   }
 }
