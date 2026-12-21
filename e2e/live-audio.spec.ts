@@ -1,3 +1,4 @@
+import { register } from "./passkey";
 import { test, expect } from "@playwright/test";
 
 // Opt in explicitly: this exercises a real service and can consume SFU traffic.
@@ -44,7 +45,7 @@ test("two guests receive audio through the spatial mixer", async ({
         return Reflect.apply(connect, this, args);
       } as typeof connect;
     });
-    await page.goto(process.env.LIVE_AUDIO_URL!);
+    await register(page, process.env.LIVE_AUDIO_URL!);
     await expect(page.getByRole("img", { name: "ミニマップ" })).toBeVisible();
     await page.getByRole("button", { name: "音声の距離" }).click();
     for (const slider of await page.getByRole("slider").all())

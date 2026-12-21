@@ -24,6 +24,7 @@ import {
   X,
   PhoneOff,
   Settings,
+  LogOut,
   MessageCircle,
 } from "lucide-react";
 import { Voice } from "../voice";
@@ -205,7 +206,8 @@ function Home() {
       if (m.bubble) bubble(m.bubble, m.text, m.draft);
       if (m.left) bubble(m.left, "", false);
     };
-    ws.onclose = () => {
+    ws.onclose = (event) => {
+      if (event.code === 4001) location.replace("/login");
       stop();
       useRoom.setState(empty);
       setStatus("切断されました。再読み込みしてください");
@@ -256,6 +258,22 @@ function Home() {
         >
           <Settings size={20} />
         </Button>
+        <Button
+          size="icon"
+          variant="ghost"
+          title="ログアウト"
+          aria-label="ログアウト"
+          onClick={async () => {
+            const r = await fetch("/api/auth/logout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: "{}",
+            });
+            if (r.ok) location.replace("/login");
+          }}
+        >
+          <LogOut />
+        </Button>
       </header>
       <div className="world">
         <div
@@ -294,7 +312,7 @@ function Home() {
               data-self={p.id === id}
               style={
                 {
-                  "--offset": 15 * z + 3 + "px",
+                  "--offset": "18px",
                 } as React.CSSProperties
               }
             >

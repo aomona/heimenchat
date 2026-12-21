@@ -1,3 +1,4 @@
+import { register } from "./passkey";
 import { test, expect } from "@playwright/test";
 test("two guests share movement, ranges and chat", async ({ browser }) => {
   const a = await browser.newPage(),
@@ -12,7 +13,7 @@ test("two guests share movement, ranges and chat", async ({ browser }) => {
   );
   for (const page of [a, b]) {
     page.on("pageerror", console.error);
-    await page.goto("/");
+    await register(page);
     await expect(page.getByRole("img", { name: "ミニマップ" })).toBeVisible();
   }
   await expect(a.getByText(/2 人/)).toBeVisible();
@@ -92,7 +93,7 @@ test("local drag moves the range overlay without a server echo", async ({
       }),
     );
   });
-  await page.goto("/");
+  await register(page);
   await expect(page.getByRole("img", { name: "ミニマップ" })).toBeVisible();
   await expect(page.locator(".board canvas")).toBeVisible();
   await page.getByRole("button", { name: "音声の距離" }).click();
@@ -132,7 +133,7 @@ test("camera pans, anchors zoom at cursor and coasts after drag", async ({
       }),
     ),
   );
-  await page.goto("/");
+  await register(page);
   await page.getByRole("button", { name: "音声の距離" }).click();
   const ring = page.locator("[data-range=speak]");
   const position = async () => {

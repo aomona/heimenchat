@@ -76,7 +76,7 @@ export async function board(
           ? 0
           : Math.max(0, n.presence - deltaMS / 150);
         n.sprite.alpha = n.presence;
-        n.sprite.scale.set(0.86 + 0.14 * n.presence);
+
         if (n.presence > 0) continue;
         n.sprite.destroy({ children: true });
         nodes.delete(key);
@@ -97,8 +97,8 @@ export async function board(
           ? 1
           : Math.min(1, n.presence + deltaMS / 220);
         n.sprite.alpha = 1 - (1 - n.presence) ** 3;
-        n.sprite.scale.set(0.8 + 0.2 * n.sprite.alpha);
       }
+      n.sprite.scale.set(1 / z);
       const predicted = self ? local() : null;
       const pos = n.motion;
       pos.advance(

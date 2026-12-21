@@ -109,7 +109,7 @@ export function createCamera(
       const world = vp.toWorld(e.offsetX, e.offsetY),
         p = position();
       const offset =
-        p && Math.hypot(p.x - world.x, p.y - world.y) < 24
+        p && Math.hypot(p.x - world.x, p.y - world.y) * vp.scale.x < 24
           ? { x: p.x - world.x, y: p.y - world.y }
           : null;
       if (offset) vp.plugins.pause("drag");
@@ -167,6 +167,76 @@ export function createCamera(
   }
   canvas.addEventListener("pointerup", end, options);
   canvas.addEventListener("pointercancel", end, options);
+  const keys = new Set<string>();
+  let walking: Point | null = null;
+  function release() {
+    keys.clear();
+    walking = null;
+  }
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        e.isComposing ||
+        !["KeyW", "KeyA", "KeyS", "KeyD"].includes(e.code)
+      )
+        return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest("input,textarea,select,[contenteditable]")
+      )
+        return;
+      if (!keys.size) {
+        const p = position();
+        if (!p) return;
+        walking = { x: p.x, y: p.y };
+        stop();
+      }
+      keys.add(e.code);
+    },
+    { signal: events.signal },
+  );
+  window.addEventListener(
+    "keyup",
+    (e) => {
+      keys.delete(e.code);
+      if (!keys.size) walking = null;
+    },
+    { signal: events.signal },
+  );
+  window.addEventListener("blur", release, { signal: events.signal });
+  window.addEventListener(
+    "focusin",
+    (e) => {
+      if (
+        e.target instanceof Element &&
+        e.target.closest("input,textarea,select,[contenteditable]")
+      )
+        release();
+    },
+    { signal: events.signal },
+  );
+  canvas.addEventListener("pointerdown", release, options);
+  function walk(ms: number) {
+    if (!walking) return;
+    const dx = Number(keys.has("KeyD")) - Number(keys.has("KeyA")),
+      dy = Number(keys.has("KeyS")) - Number(keys.has("KeyW"));
+    const length = Math.hypot(dx, dy);
+    if (!length) return;
+    const step = (180 * Math.min(ms, 50)) / 1000 / length;
+    walking.x += dx * step;
+    walking.y += dy * step;
+    move(walking.x, walking.y, true);
+    const edgeX = (vp.screenWidth * 0.32) / vp.scale.x,
+      edgeY = (vp.screenHeight * 0.32) / vp.scale.y;
+    const c = vp.center;
+    const x = Math.max(walking.x - edgeX, Math.min(c.x, walking.x + edgeX)),
+      y = Math.max(walking.y - edgeY, Math.min(c.y, walking.y + edgeY));
+    if (x !== c.x || y !== c.y) vp.moveCenter(x, y);
+  }
   let previous: CameraView | undefined;
   let initialized = false;
   function frame(ms: number) {
@@ -182,6 +252,7 @@ export function createCamera(
       initialized = true;
     }
     vp.update(ms);
+    walk(ms);
     // Integrate exponential drag in screen pixels, independent of frame rate and zoom.
     if (!pointers.size && (vx || vy)) {
       const decay = Math.exp(-ms / 115);

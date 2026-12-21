@@ -1,3 +1,4 @@
+import { register } from "./passkey";
 import { test, expect } from "@playwright/test";
 test.use({
   launchOptions: {
@@ -92,7 +93,7 @@ test("microphone offer, remote track, answer and unsubscribe with a simulated SF
       }
     };
   });
-  await page.goto("/");
+  await register(page);
   await page.getByRole("button", { name: "音声に参加" }).click();
   await expect(page.locator("body")).toHaveAttribute("data-answer", "ok");
   await page.getByRole("button", { name: "音声の距離" }).click();

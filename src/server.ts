@@ -1,3 +1,4 @@
+import { Accounts } from "./auth.server";
 import start from "@tanstack/react-start/server-entry";
 import type * as CF from "@cloudflare/workers-types";
 import { clamp, sound, type Person } from "./model";
@@ -8,6 +9,8 @@ type Env = {
 };
 type Socket = CF.WebSocket;
 type Guest = Person & {
+  authId: string;
+  expires: number;
   session?: string;
   near: string[];
   move: number;
@@ -17,17 +20,33 @@ type Guest = Person & {
 };
 declare const WebSocketPair: typeof CF.WebSocketPair;
 export default {
-  fetch(req: Request, env: Env) {
+  async fetch(req: Request, env: Env) {
     const url = new URL(req.url);
-    if (url.pathname != "/ws") return start.fetch(req);
-    if (
-      req.headers.get("Origin") !== url.origin ||
-      req.headers.get("Upgrade")?.toLowerCase() !== "websocket"
-    )
+    const isLocal = ["localhost", "127.0.0.1"].includes(url.hostname);
+    if (url.hostname !== "heimenchat.aomona.workers.dev" && !isLocal)
       return new Response(null, { status: 403 });
-    return env.SPACES.get(env.SPACES.idFromName("広場 01")).fetch(
-      req as unknown as CF.Request,
-    );
+    const space = () => env.SPACES.get(env.SPACES.idFromName("広場 01"));
+    if (url.pathname === "/ws" || url.pathname.startsWith("/api/auth/")) {
+      if (
+        url.pathname === "/ws" &&
+        (req.headers.get("Origin") !== url.origin ||
+          req.headers.get("Upgrade")?.toLowerCase() !== "websocket")
+      )
+        return new Response(null, { status: 403 });
+      return space().fetch(req as unknown as CF.Request);
+    }
+    if (url.pathname === "/") {
+      const check = await space().fetch(
+        new URL("/api/auth/session", url).href,
+        { headers: { cookie: req.headers.get("cookie") ?? "" } },
+      );
+      if (!check.ok)
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "/login", "Cache-Control": "no-store" },
+        });
+    }
+    return start.fetch(req);
   },
 };
 function person({ id, name, x, y, hear, speak, live }: Guest): Person {
@@ -37,6 +56,7 @@ function send(ws: Socket, data: unknown) {
   if (ws.readyState === 1) ws.send(JSON.stringify(data));
 }
 export class Space {
+  accounts: Accounts;
   users = new Map<Socket, Guest>();
   dirty = new Set<Guest>();
   busy = new Set<Socket>();
@@ -44,10 +64,34 @@ export class Space {
     private ctx: CF.DurableObjectState,
     private env: Env,
   ) {
-    for (const ws of ctx.getWebSockets())
-      this.users.set(ws, ws.deserializeAttachment());
+    this.accounts = new Accounts(ctx.storage.sql);
+    for (const ws of ctx.getWebSockets()) {
+      const g = ws.deserializeAttachment() as Guest;
+      if (g.authId && g.expires > Date.now()) this.users.set(ws, g);
+      else ws.close(4001, "Sign in required");
+    }
   }
-  fetch() {
+  async alarm() {
+    let next = Infinity;
+    for (const [ws, g] of this.users) {
+      if (g.expires <= Date.now()) {
+        ws.close(4001, "Expired");
+        this.webSocketClose(ws, 4001, "");
+      } else next = Math.min(next, g.expires);
+    }
+    if (Number.isFinite(next)) await this.ctx.storage.setAlarm(next);
+  }
+  async fetch(req: Request) {
+    if (new URL(req.url).pathname !== "/ws")
+      return this.accounts.handle(req, (id) => {
+        for (const [ws, g] of this.users)
+          if (g.authId === id) {
+            ws.close(4001, "Signed out");
+            this.webSocketClose(ws, 4001, "");
+          }
+      });
+    const user = await this.accounts.session(req);
+    if (!user) return new Response(null, { status: 401 });
     if (this.users.size >= 20) return new Response("Full", { status: 503 });
     const [client, ws] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(ws);
@@ -67,7 +111,9 @@ export class Space {
       slots[17];
     const g: Guest = {
       id,
-      name: "ゲスト " + id.slice(0, 4),
+      name: user.name,
+      authId: user.id,
+      expires: user.expires,
       ...spawn,
       hear: 180,
       speak: 140,
@@ -78,6 +124,9 @@ export class Space {
       join: 0,
     };
     this.users.set(ws, g);
+    const alarm = await this.ctx.storage.getAlarm();
+    if (alarm === null || alarm > g.expires)
+      await this.ctx.storage.setAlarm(g.expires);
     ws.serializeAttachment(g);
     send(ws, {
       id,
@@ -132,6 +181,10 @@ export class Space {
     const g = this.users.get(ws);
     if (!g || typeof raw !== "string" || raw.length > 64000) return;
     const now = Date.now();
+    if (!g.authId || g.expires <= now) {
+      ws.close(4001, "Expired");
+      return;
+    }
     try {
       const m = JSON.parse(raw);
       if (m.type === "move" && now - g.move >= 40) {
