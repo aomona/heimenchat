@@ -8,3 +8,5 @@ Run `npm ci` and `npm run dev` to start development. File-based routes live in `
 - `npm run build` builds the client and Worker.
 - `npm run preview` serves the build locally.
 - `npm run deploy` builds and publishes with Wrangler using your authenticated Cloudflare account.
+
+AI coding agents can find the bundled TanStack guides and project conventions in [AGENTS.md](AGENTS.md).
