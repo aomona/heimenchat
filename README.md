@@ -66,3 +66,15 @@ pnpm exec wrangler secret put SFU_APP_SECRET
 初回デプロイでは wrangler.jsonc の migration で Space を作成します。音声を使う場合は本番用の別アプリの値を上記の対話入力で登録します。pnpm 自体に deploy サブコマンドがあるため、公開には明示的に `pnpm run deploy` を使用します。
 
 AI エージェント向けの開発ガイドは [AGENTS.md](AGENTS.md) にあります。
+
+## MoQ
+
+音声のメディア伝送に [Cloudflare MoQ](https://developers.cloudflare.com/moq/) を使う場合は、[MoQ API の手順](https://developers.cloudflare.com/moq/use-the-api/) に従ってこのアプリ専用のリレーを1つ作成します。`.dev.vars.example` を `.dev.vars` にコピーし、`MOQ_ACCOUNT_ID` にアカウント ID、`MOQ_RELAY_ID` にリレー ID、`MOQ_API_TOKEN` に MoQ Edit スコープの API トークンを設定して開発サーバーを再起動してください。秘密値はコミットせず、VITE_ 接頭辞も付けません。本番では `pnpm exec wrangler secret put MOQ_API_TOKEN` を実行し、`MOQ_ACCOUNT_ID` と `MOQ_RELAY_ID` も環境変数として設定します。
+
+リレーのトークンは `src/moq.server.ts` の `issueToken` が Cloudflare API 経由で発行します。1つのリレーに作成できるトークンはデフォルトのペアを含めて最大10個までなので、ユーザーごとに発行するとすぐ上限に達します。そこで、認証済みのユーザーが広場 01 に接続する場合にのみ呼び出し、役割（publish／subscribe）ごとに1つずつ全員で共有するトークンを、広場 01 の Durable Object のストレージにキャッシュして、上限を使い果たさないようにしています。キャッシュのキーにはリレー ID と役割を含めます。
+
+- トークンの有効期限は1時間で、キャッシュは50分ごとに更新します。漏洩時の影響を短くする代わりに、API の呼び出し回数が増えます。キャッシュは Durable Object のストレージにあるため、Worker の休止や開発サーバーの再起動をまたいで50分間再利用されます。
+- 発行は広場 01 の Durable Object に一元化され、同じリレー・役割に対して同時に走る発行は1つだけです。すべての isolate が同じキャッシュを共有するため、isolate ごとにトークンが増えて上限に達することはありません。キーにリレー ID を含めるため、環境やリレーを切り替えても古いトークンが使われることはありません。
+- 発行時の POST には `heimenchat-publish`／`heimenchat-subscribe` のラベルを付けます。発行したばかりのトークンはリレーの認証に伝播するまで数秒間 unauthorized になるため、初回利用時のみ約2秒待ってから返します。キャッシュからの返却は即時です。
+- 同じ役割の参加者全員が同じトークンを共有するため、ユーザー個別の失効や識別はできません。トークンを入手した人は有効期限まで publish・subscribe ができてしまいます。
+- 管理用の API トークンは Cloudflare API への認証にのみ使い、クライアントへ送信したりログに出力したりしません。接続トークンなどの秘密値もログに出力しません。

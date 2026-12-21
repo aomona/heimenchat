@@ -13,6 +13,7 @@
   "dependencies": {
     "@base-ui/react": "^1.10.0",
     "@fontsource-variable/geist": "^5.3.1",
+    "@moq/net": "^0.22.1",
     "@simplewebauthn/browser": "^14.2.0",
     "@simplewebauthn/server": "^14.2.1",
     "@tailwindcss/vite": "^4.3.5",

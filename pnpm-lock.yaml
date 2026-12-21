@@ -191,6 +191,9 @@ importers:
       '@fontsource-variable/geist':
         specifier: ^5.3.1
         version: 5.3.1
+      '@moq/net':
+        specifier: ^0.22.1
+        version: 0.22.1
       '@simplewebauthn/browser':
         specifier: ^14.2.0
         version: 14.2.0
@@ -935,6 +938,18 @@ packages:
   '@modelcontextprotocol/server@2.6.0':
     resolution: {integrity: sha512-pNAHpwuJ7EhB70XxG3EQOiRSe7/LMA70OaHzK38xnoUaSl/tVxTlqE2OR3fHDcwJsPyS6wNqLMlT4pvWiG7iFg==}
     engines: {node: '>=20'}
+
+  '@moq/clock@0.22.0':
+    resolution: {integrity: sha512-LqkPhA6HKrSkETyvnYI+4SBlzeFTvSvOrQwLJzU7NuEuJCGcD2K2uUfNmPOWj2e1tQd9zwIqzUpN3kfV0+TK/Q==}
+
+  '@moq/net@0.22.1':
+    resolution: {integrity: sha512-BoT4PERENq+H9zYfwuG2v8xtjqWI2ela5uBiPyWh5Q7n9SfpbE+j1fyG7vKTpHRioxsT4FQzMPPu8giDcsLxdA==}
+
+  '@moq/qmux@0.4.0':
+    resolution: {integrity: sha512-MIV4zIJcy9ar6CNy9vHrFbbJtawg3uutDa4TF3hjhKawJW4weA0WoCzFQtuKBQ0KAakpxnvYyQBb/QiL0vvQMA==}
+
+  '@moq/signals@0.22.0':
+    resolution: {integrity: sha512-kpVpXy0PBfQhe6wqsiOTHO/xkjKy/+NmvabAIQpHUuZDeQLtR1fhxUPxDrI1rXruAEN5mJxG6Vugj2dizemxyQ==}
 
   '@nodelib/fs.scandir@2.1.5':
     resolution: {integrity: sha512-vq24Bq3ym5HEQm2NKCr3yXDwjc7vTsEThRDnkp2DK9p1uqLR+DHurm/NOTo0KG7HYHU7eppKZj3MyqYuMBf62g==}
@@ -2455,6 +2470,9 @@ packages:
     resolution: {integrity: sha512-R4nPAVTAU0B9D35/Gk3uJf/7XYbQcyohSKdvAxIRSNghFl4e71hVoGnBNQz9cWaXxO2I10KTC+3jMdvvoKw6dQ==}
     engines: {node: '>=6'}
 
+  pako@3.0.3:
+    resolution: {integrity: sha512-tmrebBBYI5FOw8QICGwJNqE8fotC8R+gwcxOvoFNv+GKehOI6Lc6YBolNcQNnC4v96l1wt7rh102ifD4kVeZAQ==}
+
   parse-ms@4.0.0:
     resolution: {integrity: sha512-TXfryirbmq34y8QBwgqCVLi+8oA3oWx2eAnSn62ITyEhEYaWRlVZ2DvMM9eZbMs/RfxPu/PK/aBLyGj4IrqMHw==}
     engines: {node: '>=18'}
@@ -3622,6 +3640,23 @@ snapshots:
       '@modelcontextprotocol/core': 2.6.0
       '@opentelemetry/api': 1.9.1
       zod: 4.6.7
+
+  '@moq/clock@0.22.0': {}
+
+  '@moq/net@0.22.1':
+    dependencies:
+      '@moq/clock': 0.22.0
+      '@moq/qmux': 0.4.0
+      '@moq/signals': 0.22.0
+      pako: 3.0.3
+
+  '@moq/qmux@0.4.0':
+    dependencies:
+      '@moq/clock': 0.22.0
+
+  '@moq/signals@0.22.0':
+    dependencies:
+      '@moq/clock': 0.22.0
 
   '@nodelib/fs.scandir@2.1.5':
     dependencies:
@@ -5054,6 +5089,8 @@ snapshots:
       p-limit: 2.3.0
 
   p-try@2.2.0: {}
+
+  pako@3.0.3: {}
 
   parse-ms@4.0.0: {}
 
