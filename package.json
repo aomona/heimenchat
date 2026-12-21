@@ -24,6 +24,7 @@
     "cn": "^0.5.2",
     "jpeg-js": "^0.4.4",
     "lucide-react": "^1.94.0",
+    "perfect-freehand": "^1.2.3",
     "pixi-viewport": "^7.1.0",
     "pixi.js": "^8.24.0",
     "react": "^19.3.1",

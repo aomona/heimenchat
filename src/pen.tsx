@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { Pen, Undo2 } from "lucide-react";
+import { getStroke } from "perfect-freehand";
 import { Button } from "@/components/ui/button";
 
 type View = { x: number; y: number; w: number; h: number };
@@ -32,7 +33,21 @@ const MAX_OWN_STROKES = 20;
 const MAX_NUMBERS = 4000;
 const MAX_BATCH_NUMBERS = 120;
 const FRAME_MS = 1000 / 15;
-const BRUSH_SCREEN_PX = 3;
+// Stroke geometry lives in world space (it thickens with zoom, like tldraw);
+// the diameter is the on-screen size at zoom 1.
+const STROKE_WORLD_SIZE = 3;
+// perfect-freehand options, tuned after tldraw's defaults: velocity-based
+// thinning with simulated pressure, streamline input smoothing and eased
+// end tapers. `last` closes the tail only for finished strokes.
+const strokeOptions = (size: number, done: boolean) => ({
+  size,
+  thinning: 0.5,
+  smoothing: 0.5,
+  streamline: 0.5,
+  easing: (t: number) => Math.sin((t * Math.PI) / 2),
+  simulatePressure: true,
+  last: done,
+});
 
 function strokeId(owner: string, key: string) {
   return `${owner.length}:${owner}${key}`;
@@ -102,34 +117,26 @@ function makeStroke(
   return stroke;
 }
 
-function smoothPath(stroke: Stroke) {
+// perfect-freehand returns the outline polygon of a pressure-sensitive
+// stroke; render it as one smooth filled shape (the standard recipe: a
+// quadratic curve through the outline midpoints).
+function strokePath(stroke: Stroke) {
   if (!stroke.dirty && stroke.path) return stroke.path;
-  const points = stroke.points;
+  const inputs: number[][] = [];
+  for (let i = 0; i + 1 < stroke.points.length; i += 2)
+    inputs.push([stroke.points[i], stroke.points[i + 1]]);
+  const outline = getStroke(inputs, strokeOptions(STROKE_WORLD_SIZE, stroke.done));
   const path = new Path2D();
-  const count = points.length / 2;
-  if (count > 1) {
-    path.moveTo(points[0], points[1]);
-    if (count === 2) {
-      path.lineTo(points[2], points[3]);
-    } else {
-      for (let i = 1; i < count - 2; i++) {
-        const current = i * 2;
-        const next = current + 2;
-        path.quadraticCurveTo(
-          points[current],
-          points[current + 1],
-          (points[current] + points[next]) / 2,
-          (points[current + 1] + points[next + 1]) / 2,
-        );
-      }
-      const last = points.length;
-      path.quadraticCurveTo(
-        points[last - 4],
-        points[last - 3],
-        points[last - 2],
-        points[last - 1],
-      );
+  if (outline.length === 1) {
+    path.arc(outline[0][0], outline[0][1], STROKE_WORLD_SIZE / 2, 0, Math.PI * 2);
+  } else if (outline.length > 1) {
+    path.moveTo(outline[0][0], outline[0][1]);
+    for (let i = 1; i < outline.length; i++) {
+      const [px, py] = outline[i - 1];
+      const [cx, cy] = outline[i];
+      path.quadraticCurveTo(px, py, (px + cx) / 2, (py + cy) / 2);
     }
+    path.closePath();
   }
   stroke.path = path;
   stroke.dirty = false;
@@ -223,7 +230,10 @@ export function usePen(
       });
     }
     pending.length = 0;
-    active.stroke.done ||= done;
+    if (done && !active.stroke.done) {
+      active.stroke.done = true;
+      active.stroke.dirty = true;
+    }
   }, []);
 
   const flush = useCallback(() => {
@@ -339,7 +349,10 @@ export function usePen(
         const existing = strokesRef.current.get(compositeId);
         if (existing) {
           appendPoints(existing, points);
-          if (ink.done === true) existing.done = true;
+          if (ink.done === true && !existing.done) {
+            existing.done = true;
+            existing.dirty = true;
+          }
         } else {
           strokesRef.current.set(
             compositeId,
@@ -531,21 +544,15 @@ export function usePen(
         -currentView.x * scaleX * dpr,
         -currentView.y * scaleY * dpr,
       );
-      const brushWidth = BRUSH_SCREEN_PX / Math.min(scaleX, scaleY);
-      const padding = brushWidth * 2;
+      const padding = STROKE_WORLD_SIZE * 2;
       const left = currentView.x - padding;
       const right = currentView.x + currentView.w + padding;
       const top = currentView.y - padding;
       const bottom = currentView.y + currentView.h + padding;
-      context.strokeStyle = color;
       context.fillStyle = color;
-      context.lineWidth = brushWidth;
-      context.lineCap = "round";
-      context.lineJoin = "round";
       context.globalAlpha = 0.9;
       for (const stroke of strokesRef.current.values()) {
-        const points = stroke.points;
-        if (!points.length) continue;
+        if (!stroke.points.length) continue;
         const bounds = stroke.bounds;
         if (
           bounds &&
@@ -555,19 +562,7 @@ export function usePen(
             bounds.minY > bottom)
         )
           continue;
-        if (points.length === 2) {
-          context.beginPath();
-          context.arc(
-            points[0],
-            points[1],
-            brushWidth / 2,
-            0,
-            Math.PI * 2,
-          );
-          context.fill();
-        } else {
-          context.stroke(smoothPath(stroke));
-        }
+        context.fill(strokePath(stroke));
       }
       context.globalAlpha = 1;
     };
