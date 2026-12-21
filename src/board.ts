@@ -39,11 +39,11 @@ function avatar(p: Person, self: boolean) {
 export async function board(
   host: HTMLElement,
   state: () => { people: Record<string, Person>; id: string },
+  camera: () => { x: number; y: number; z: number },
 ) {
   const app = new Application();
   await app.init({
-    width: 800,
-    height: 480,
+    resizeTo: host,
     backgroundAlpha: 0,
     antialias: true,
     resolution: 2,
@@ -52,6 +52,9 @@ export async function board(
   host.appendChild(app.canvas);
   const nodes = new Map<string, Container>();
   app.ticker.add(({ deltaMS }) => {
+    const { x, y, z } = camera();
+    app.stage.pivot.set(x, y);
+    app.stage.scale.set(z);
     const { people, id } = state();
     for (const [key, n] of nodes)
       if (!people[key]) {

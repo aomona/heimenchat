@@ -135,8 +135,8 @@ export class Space {
     try {
       const m = JSON.parse(raw);
       if (m.type === "move" && now - g.move >= 40) {
-        const x = clamp(m.x, 800),
-          y = clamp(m.y, 480);
+        const x = clamp(m.x, Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER),
+          y = clamp(m.y, Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER);
         Object.assign(g, { x, y, move: now });
         this.update(g);
       } else if (m.type === "range") {

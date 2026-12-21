@@ -1,3 +1,5 @@
+import type { Editor } from "tldraw";
+import { Minimap } from "../minimap";
 import {
   Card,
   CardHeader,
@@ -10,7 +12,14 @@ import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  lazy,
+  Suspense,
+  useCallback,
+} from "react";
 import { create } from "zustand";
 import {
   Mic,
@@ -28,6 +37,7 @@ import { Voice } from "../voice";
 import type { Person } from "../model";
 import "../style.css";
 export const Route = createFileRoute("/")({ component: Home });
+const Plaza = lazy(() => import("../plaza"));
 const empty = {
   id: "",
   people: {} as Record<string, Person>,
@@ -38,6 +48,34 @@ const useRoom = create(() => empty);
 function Home() {
   const { id, people, enabled } = useRoom();
   const me = people[id];
+  const camera = useRef({ x: 0, y: 0, z: 1 });
+  const [view, setView] = useState<{
+    editor: Editor;
+    x: number;
+    y: number;
+    z: number;
+    w: number;
+    h: number;
+  } | null>(null);
+  const onReady = useCallback((editor: Editor | null) => {
+    if (!editor) {
+      setView(null);
+      return;
+    }
+    const { x, y, w, h } = editor.getViewportPageBounds(),
+      z = editor.getCamera().z;
+    camera.current = { x, y, z };
+    setView({ editor, x, y, z, w, h });
+  }, []);
+  const target = useRef<{ x: number; y: number } | null>(null);
+  const centered = useRef(false);
+  useEffect(() => {
+    if (me && view && !centered.current) {
+      centered.current = true;
+      view.editor.centerOnPoint(me);
+    }
+  }, [me, view]);
+  const { x, y, z, w, h } = view ?? { x: 0, y: 0, z: 1, w: 800, h: 480 };
   const host = useRef<HTMLDivElement>(null);
   const socket = useRef<WebSocket | null>(null),
     voice = useRef<Voice | null>(null);
@@ -123,19 +161,29 @@ function Home() {
         id
       ) {
         e.preventDefault();
+        if (
+          view &&
+          me &&
+          !view.editor.getViewportPageBounds().containsPoint(me)
+        )
+          view.editor.centerOnPoint(me);
         setEditing(true);
         setPanel(false);
       } else if (e.key === "Escape" && !editing) setPanel(false);
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [editing, id]);
+  }, [editing, id, view, me]);
   useEffect(() => {
     let disposed = false,
       destroy: (() => void) | undefined;
     import("../board").then(async ({ board }) => {
       if (disposed) return;
-      destroy = await board(host.current!, useRoom.getState);
+      destroy = await board(
+        host.current!,
+        useRoom.getState,
+        () => camera.current,
+      );
       if (disposed) destroy();
     });
     const ws = new WebSocket(location.origin.replace(/^http/, "ws") + "/ws");
@@ -170,22 +218,10 @@ function Home() {
       useRoom.setState(empty);
       setStatus("切断されました。再読み込みしてください");
     };
-    let target: { x: number; y: number } | undefined;
-    const el = host.current!;
-    function move(e: PointerEvent) {
-      if (!e.buttons && e.type !== "pointerdown") return;
-      el.setPointerCapture(e.pointerId);
-      const rect = el.getBoundingClientRect();
-      target = {
-        x: Math.round(((e.clientX - rect.left) * 800) / rect.width),
-        y: Math.round(((e.clientY - rect.top) * 480) / rect.height),
-      };
-    }
-    el.onpointerdown = el.onpointermove = move;
     const timer = setInterval(() => {
-      if (target) {
-        send({ type: "move", ...target });
-        target = undefined;
+      if (target.current) {
+        send({ type: "move", ...target.current });
+        target.current = null;
       }
     }, 67);
     return () => {
@@ -226,6 +262,15 @@ function Home() {
         </Button>
       </header>
       <div className="world">
+        {id && (
+          <Suspense fallback={null}>
+            <Plaza
+              onReady={onReady}
+              me={me}
+              move={(x, y) => (target.current = { x, y })}
+            />
+          </Suspense>
+        )}
         {me &&
           (["speak", "hear"] as const).map((k) => (
             <div
@@ -237,9 +282,9 @@ function Home() {
                 (panel && active === k ? "adjust" : "")
               }
               style={{
-                left: me.x / 8 + "%",
-                top: me.y / 4.8 + "%",
-                width: ranges[k] / 4 + "%",
+                left: (me.x - x) * z,
+                top: (me.y - y) * z,
+                width: ranges[k] * 2 * z,
               }}
             />
           ))}
@@ -248,15 +293,21 @@ function Home() {
           const input = editing && p.id === id,
             msg = bubbles[p.id];
           if (!input && !msg) return null;
-          const below = p.y < 200;
+          const below = p.y - y < h * 0.4;
           return (
             <div
               key={p.id}
               className="anchor"
-              data-side={p.x > 400 ? "left" : "right"}
+              data-side={p.x - x > w / 2 ? "left" : "right"}
               data-below={below}
               data-self={p.id === id}
-              style={{ left: p.x / 8 + "%", top: p.y / 4.8 + "%" }}
+              style={
+                {
+                  left: (p.x - x) * z,
+                  top: (p.y - y) * z,
+                  "--offset": 15 * z + 3 + "px",
+                } as React.CSSProperties
+              }
             >
               <div
                 className={"bubble " + (msg?.draft && !input ? "typing" : "")}
@@ -300,6 +351,9 @@ function Home() {
           );
         })}
       </div>
+      {view && (
+        <Minimap editor={view.editor} people={Object.values(people)} me={me} />
+      )}
       {panel && (
         <Card className="absolute top-18 right-4 z-10 w-[min(340px,calc(100vw-32px))] max-h-[calc(100dvh-160px)] overflow-auto">
           <CardHeader className="items-center">
@@ -407,6 +461,12 @@ function Home() {
           className="absolute bottom-6 left-3 pointer-fine:hidden"
           aria-label="吹き出し"
           onClick={() => {
+            if (
+              view &&
+              me &&
+              !view.editor.getViewportPageBounds().containsPoint(me)
+            )
+              view.editor.centerOnPoint(me);
             setEditing(true);
             setPanel(false);
           }}

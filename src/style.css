@@ -142,15 +142,15 @@ main {
 
 .world {
   position: relative;
-  width: min(92vw, calc((100dvh - 195px) * 1.66667));
-  aspect-ratio: 5/3;
+  width: 100%;
+  height: 100%;
   container-type: inline-size;
 }
 .board {
   position: absolute;
   inset: 0;
   touch-action: none;
-  cursor: crosshair;
+  pointer-events: none;
 }
 .board canvas {
   width: 100% !important;
@@ -165,10 +165,7 @@ main {
   opacity: 0;
   border: 1.5px solid var(--range-color);
   background: color-mix(in srgb, var(--range-color) 18%, transparent);
-  transition:
-    opacity 0.22s,
-    left 80ms,
-    top 80ms;
+  transition: opacity 0.22s;
 }
 [data-range="speak"],
 [data-kind="speak"] {
@@ -187,9 +184,7 @@ main {
 }
 .anchor {
   position: absolute;
-  transition:
-    left 80ms,
-    top 80ms;
+
   pointer-events: none;
   z-index: 1;
 }
@@ -197,7 +192,6 @@ main {
   z-index: 2;
 }
 .bubble {
-  --offset: calc(1.9cqw + 3px);
   --width: min(192px, 46cqw);
   position: absolute;
   left: var(--offset);
