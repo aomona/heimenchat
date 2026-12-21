@@ -70,3 +70,43 @@ test("two guests share movement, ranges and chat", async ({ browser }) => {
   await a.close();
   await expect(b.getByText(/1 人/)).toBeVisible();
 });
+
+test("local drag moves the range overlay without a server echo", async ({
+  page,
+}) => {
+  await page.routeWebSocket("**/ws", (socket) => {
+    socket.send(
+      JSON.stringify({
+        id: "local",
+        people: [
+          {
+            id: "local",
+            name: "test",
+            x: 400,
+            y: 240,
+            hear: 180,
+            speak: 140,
+            live: false,
+          },
+        ],
+      }),
+    );
+  });
+  await page.goto("/");
+  await expect(page.getByRole("img", { name: "ミニマップ" })).toBeVisible();
+  await expect(page.locator(".board canvas")).toBeVisible();
+  await page.getByRole("button", { name: "音声の距離" }).click();
+  const ring = page.locator("[data-range=speak]");
+  const center = async () => {
+    const box = (await ring.boundingBox())!;
+    return box.x + box.width / 2;
+  };
+  await expect.poll(center).toBeCloseTo(640, 0);
+  await page.mouse.move(640, 360);
+  await page.mouse.down();
+  await page.mouse.move(760, 360, { steps: 8 });
+  await expect
+    .poll(center, { timeout: 650, intervals: [20] })
+    .toBeGreaterThan(755);
+  await page.mouse.up();
+});

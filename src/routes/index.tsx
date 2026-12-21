@@ -67,6 +67,20 @@ function Home() {
     camera.current = { x, y, z };
     setView({ editor, x, y, z, w, h });
   }, []);
+  const overlays = useRef(new Map<string, HTMLElement>());
+  const selfPosition = useRef<{ x: number; y: number } | null>(null);
+  const prediction = useRef<{
+    x: number;
+    y: number;
+    drag: boolean;
+    until: number;
+  } | null>(null);
+  function overlay(key: string) {
+    return (el: HTMLDivElement | null) => {
+      if (el) overlays.current.set(key, el);
+      else overlays.current.delete(key);
+    };
+  }
   const target = useRef<{ x: number; y: number } | null>(null);
   const centered = useRef(false);
   useEffect(() => {
@@ -183,6 +197,12 @@ function Home() {
         host.current!,
         useRoom.getState,
         () => camera.current,
+        () =>
+          prediction.current && prediction.current.until > performance.now()
+            ? prediction.current
+            : null,
+        overlays.current,
+        selfPosition,
       );
       if (disposed) destroy();
     });
@@ -267,27 +287,39 @@ function Home() {
             <Plaza
               onReady={onReady}
               me={me}
-              move={(x, y) => (target.current = { x, y })}
+              position={() => selfPosition.current}
+              move={(x, y, drag) => {
+                prediction.current = {
+                  x,
+                  y,
+                  drag,
+                  until: performance.now() + 800,
+                };
+                target.current = { x, y };
+              }}
             />
           </Suspense>
         )}
-        {me &&
-          (["speak", "hear"] as const).map((k) => (
-            <div
-              key={k}
-              data-range={k}
-              className={
-                "ringZone " +
-                (panel ? "visibleZone " : "") +
-                (panel && active === k ? "adjust" : "")
-              }
-              style={{
-                left: (me.x - x) * z,
-                top: (me.y - y) * z,
-                width: ranges[k] * 2 * z,
-              }}
-            />
-          ))}
+        <div
+          className="absolute top-0 left-0 pointer-events-none"
+          ref={overlay("ranges")}
+        >
+          {me &&
+            (["speak", "hear"] as const).map((k) => (
+              <div
+                key={k}
+                data-range={k}
+                className={
+                  "ringZone " +
+                  (panel ? "visibleZone " : "") +
+                  (panel && active === k ? "adjust" : "")
+                }
+                style={{
+                  width: ranges[k] * 2 * z,
+                }}
+              />
+            ))}
+        </div>
         <div ref={host} className="board" />
         {Object.values(people).map((p) => {
           const input = editing && p.id === id,
@@ -297,14 +329,13 @@ function Home() {
           return (
             <div
               key={p.id}
-              className="anchor"
+              ref={overlay(p.id)}
+              className="anchor top-0 left-0"
               data-side={p.x - x > w / 2 ? "left" : "right"}
               data-below={below}
               data-self={p.id === id}
               style={
                 {
-                  left: (p.x - x) * z,
-                  top: (p.y - y) * z,
                   "--offset": 15 * z + 3 + "px",
                 } as React.CSSProperties
               }

@@ -7,16 +7,20 @@ export default function Plaza({
   onReady,
   me,
   move,
+  position,
 }: {
   onReady: (editor: Editor | null) => void;
   me?: Person;
-  move: (x: number, y: number) => void;
+  position: () => { x: number; y: number } | null;
+  move: (x: number, y: number, drag: boolean) => void;
 }) {
   const pointer = useRef<{
     id: number;
     x: number;
     y: number;
     avatar: boolean;
+    dx: number;
+    dy: number;
     moved: boolean;
   } | null>(null);
   const editor = useRef<Editor | null>(null);
@@ -47,12 +51,17 @@ export default function Plaza({
         pointer.current = null;
         return;
       }
-      const avatar = Math.hypot(me.x - point.x, me.y - point.y) < 24;
+      const pos = position() ?? me;
+      const dx = pos.x - point.x,
+        dy = pos.y - point.y;
+      const avatar = Math.hypot(dx, dy) < 24;
       pointer.current = {
         id: e.pointerId,
         x: e.clientX,
         y: e.clientY,
         avatar,
+        dx,
+        dy,
         moved: false,
       };
       if (avatar) {
@@ -66,7 +75,11 @@ export default function Plaza({
     if (p.avatar) e.stopPropagation();
     if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 4) p.moved = true;
     if ((p.avatar && p.moved) || (e.type === "pointerup" && !p.moved))
-      move(Math.round(point.x), Math.round(point.y));
+      move(
+        point.x + (p.avatar ? p.dx : 0),
+        point.y + (p.avatar ? p.dy : 0),
+        p.avatar,
+      );
     if (e.type === "pointerup") pointer.current = null;
   }
   return (

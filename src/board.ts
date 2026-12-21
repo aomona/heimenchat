@@ -1,3 +1,4 @@
+import { Motion, type Point } from "./motion";
 import { Application, Graphics, Container, Text } from "pixi.js";
 import type { Person } from "./model";
 
@@ -40,6 +41,9 @@ export async function board(
   host: HTMLElement,
   state: () => { people: Record<string, Person>; id: string },
   camera: () => { x: number; y: number; z: number },
+  local: () => (Point & { drag: boolean }) | null,
+  overlays: Map<string, HTMLElement>,
+  selfPosition: { current: Point | null },
 ) {
   const app = new Application();
   await app.init({
@@ -50,7 +54,7 @@ export async function board(
     autoDensity: true,
   });
   host.appendChild(app.canvas);
-  const nodes = new Map<string, Container>();
+  const nodes = new Map<string, { sprite: Container; motion: Motion }>();
   app.ticker.add(({ deltaMS }) => {
     const { x, y, z } = camera();
     app.stage.pivot.set(x, y);
@@ -58,20 +62,37 @@ export async function board(
     const { people, id } = state();
     for (const [key, n] of nodes)
       if (!people[key]) {
-        n.destroy({ children: true });
+        n.sprite.destroy({ children: true });
         nodes.delete(key);
       }
     for (const p of Object.values(people)) {
       const self = p.id === id;
       let n = nodes.get(p.id);
       if (!n) {
-        n = app.stage.addChild(avatar(p, self));
+        n = {
+          sprite: app.stage.addChild(avatar(p, self)),
+          motion: new Motion(p),
+        };
         nodes.set(p.id, n);
-        n.position.set(p.x, p.y);
       }
-      const k = 1 - Math.exp(-deltaMS / 55);
-      n.x += (p.x - n.x) * k;
-      n.y += (p.y - n.y) * k;
+      const predicted = self ? local() : null;
+      const pos = n.motion;
+      pos.advance(
+        predicted ?? p,
+        deltaMS,
+        self ? (predicted?.drag ? 10 : 34) : 46,
+      );
+      n.sprite.position.set(pos.x, pos.y);
+      if (self) selfPosition.current = pos;
+      const anchor = overlays.get(p.id);
+      const rings = self ? overlays.get("ranges") : undefined;
+      if (anchor || rings) {
+        const transform =
+          "translate3d(" + (pos.x - x) * z + "px," + (pos.y - y) * z + "px,0)";
+        for (const el of [anchor, rings])
+          if (el && el.style.transform !== transform)
+            el.style.transform = transform;
+      }
     }
   });
   return () => app.destroy(true, { children: true });
